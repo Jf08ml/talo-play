@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Check } from "lucide-react";
+import { Confetti } from "@/components/Results";
 import {
   ballAt,
   botHost,
@@ -215,6 +216,7 @@ export default function RoomGame({
                 </span>
               </div>
             )}
+            {myDone === 1 && <Confetti />}
             {myDone !== undefined && (
               <div className="pointer-events-none absolute inset-x-0 top-1/3 flex justify-center">
                 <span className={`animate-celebration-in rounded-full px-4 py-2 text-sm font-bold text-white ${myDone <= hole.par ? "bg-[#00B26B]" : "bg-[#FF7A1A]"}`}>

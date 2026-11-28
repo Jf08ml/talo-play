@@ -1,5 +1,6 @@
 "use client";
 
+import { MonitorPlay, Smartphone } from "lucide-react";
 import { BOT_OPTIONS, TARGET_OPTIONS, createEmpujonesRoom, normalizeMeta, type EmpujonesSettings } from "@/lib/empujonesRoom";
 import type { BotLevel } from "@/lib/empujones";
 import { roomPath } from "@/lib/games";
@@ -14,12 +15,22 @@ const LEVEL_HINT: Record<BotLevel, string> = {
 
 export const SETTINGS: GameSettings<EmpujonesSettings> = {
   game: "empujones",
-  initial: { bots: 3, botLevel: "normal", target: 3 },
+  initial: { view: "celular", bots: 3, botLevel: "normal", target: 3 },
   fields: [
     {
-      kind: "note",
+      kind: "choice",
+      key: "view",
+      label: "Dónde se ve la isla",
+      layout: 2,
       only: "create",
-      text: "Crea la sala desde la computadora conectada a la tele o al proyector: esa pantalla muestra la isla. Cada uno entra desde su celular con el código, y el celular es el control.",
+      options: [
+        { value: "celular", label: "Cada uno en su celular", icon: Smartphone },
+        { value: "pantalla", label: "En una pantalla grande", icon: MonitorPlay },
+      ],
+      hint: (v) =>
+        v.view === "pantalla"
+          ? "Crea la sala desde la computadora conectada a la tele o al proyector: esa pantalla muestra la isla. Cada uno entra desde su celular con el código, y el celular es el control."
+          : "Cada uno ve la isla en su celular, con el control abajo. Sirve también para jugar a distancia: solo hay que pasar el link.",
     },
     {
       kind: "choice",
@@ -44,12 +55,12 @@ export const SETTINGS: GameSettings<EmpujonesSettings> = {
     { kind: "choice", key: "target", label: "Rondas para ganar", options: choices(TARGET_OPTIONS, (n) => `${n}`) },
   ],
   create: (v, hostId) => createEmpujonesRoom(hostId, v),
-  // Whoever creates it is on the computer: it opens the screen.
-  afterCreate: (roomId) => `${roomPath("empujones", roomId)}/pantalla`,
-  createLabel: () => "Crear sala y abrir la isla",
+  // On a big screen, whoever creates it is on the computer: it opens the screen.
+  afterCreate: (roomId, v) => (v.view === "pantalla" ? `${roomPath("empujones", roomId)}/pantalla` : roomPath("empujones", roomId)),
+  createLabel: (v) => (v.view === "pantalla" ? "Crear sala y abrir la isla" : "Crear sala"),
   save: (roomId, v) => saveRoomSettings(roomId, "empujones/state", v, { botCount: v.bots, botLevel: v.botLevel, target: v.target }),
   fromMeta: (meta) => {
     const m = normalizeMeta(meta);
-    return { bots: m.bots, botLevel: m.botLevel, target: m.target };
+    return { view: m.view, bots: m.bots, botLevel: m.botLevel, target: m.target };
   },
 };

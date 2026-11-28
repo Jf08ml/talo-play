@@ -7,11 +7,17 @@ import { transactState } from "./transact";
 import { BOT_LEVELS, type BotLevel } from "./empujones";
 
 /**
- * Empujones in a room. Like Carreras' `pantalla` mode, the big screen
- * (`/empujones/{id}/pantalla`) is the authority: it simulates every talo
- * from the phones' inputs (`empujones/input/{clientId}`), decides who fell
- * and reports each round's winner (`reportRound`). Phones are controllers;
- * the screen tells them what happened through `empujones/live`.
+ * Empujones in a room. `meta.view` says where the island is drawn:
+ * - "pantalla" (default): like Carreras' `pantalla` mode, the big screen
+ *   (`/empujones/{id}/pantalla`) is the authority: it simulates every talo
+ *   from the phones' inputs (`empujones/input/{clientId}`), decides who fell
+ *   and reports each round's winner (`reportRound`). Phones are controllers;
+ *   the screen tells them what happened through `empujones/live`.
+ * - "celular": every phone shows the island. The connected person with the
+ *   lowest id (the host phone) runs it exactly like the screen does and
+ *   publishes it at `empujones/world` (`EmpWorld`, ~20 Hz) plus `live`; the
+ *   rest draw it eased from those snapshots. A new host carries on from the
+ *   last snapshot.
  *
  * `empujones/state` only changes by transaction: the match's `roster`
  * (people + bots, fixed at the start), the round and its countdown,
@@ -27,9 +33,13 @@ export const TARGET_OPTIONS = [2, 3, 5] as const;
 
 const BOT_NAMES = ["Coco", "Lola", "Toto", "Nina", "Beto", "Mimí", "Pancho"];
 
+export type EmpView = "pantalla" | "celular";
+
 export interface EmpujonesMeta {
   game: "empujones";
   hostId?: string;
+  /** Where the island is drawn (absent = pantalla). */
+  view: EmpView;
   bots: number;
   botLevel: BotLevel;
   /** Rounds to win the match. */
@@ -37,7 +47,7 @@ export interface EmpujonesMeta {
   createdAt: number | object;
 }
 
-export type EmpujonesSettings = Pick<EmpujonesMeta, "bots" | "botLevel" | "target">;
+export type EmpujonesSettings = Pick<EmpujonesMeta, "view" | "bots" | "botLevel" | "target">;
 
 export interface EmpPlayer {
   name: string;
@@ -97,6 +107,7 @@ export function normalizeMeta(raw: Partial<EmpujonesMeta>): EmpujonesMeta {
   return {
     game: "empujones",
     hostId: raw.hostId,
+    view: raw.view === "celular" ? "celular" : "pantalla",
     bots: botsOf(raw.bots),
     botLevel: levelOf(raw.botLevel),
     target: targetOf(raw.target),
@@ -293,3 +304,35 @@ export function subscribeLive(roomId: string, cb: (live: EmpLive | null) => void
     cb(raw ? { g: raw.g ?? 0, r: raw.r ?? 0, out: raw.out ?? "", hits: raw.hits ?? {} } : null);
   });
 }
+
+// ---- World (host phone → the other phones, "celular" view) ------------------
+
+/**
+ * The island as the host phone runs it: the engine key (round), round time,
+ * when it got down to one, who runs it, and every body as a flat array
+ * (`packBody` in components/empujones/island.ts).
+ */
+export interface EmpWorld {
+  k: string;
+  t: number;
+  e: number;
+  by: string;
+  b: (string | number)[][];
+}
+
+export function writeWorld(roomId: string, w: EmpWorld) {
+  return set(ref(getDb(), `${base(roomId)}/world`), w).catch(console.error);
+}
+
+export function subscribeWorld(roomId: string, cb: (w: EmpWorld | null) => void): Unsubscribe {
+  return onValue(ref(getDb(), `${base(roomId)}/world`), (snap) => {
+    const raw = snap.val() as Partial<EmpWorld> | null;
+    cb(raw && raw.k ? { k: raw.k, t: raw.t ?? 0, e: raw.e ?? 0, by: raw.by ?? "", b: raw.b ?? [] } : null);
+  });
+}
+
+/**
+ * Each pad as this page last sent it (`roomId/clientId`): the host phone reads
+ * its own player from here instead of waiting for the round trip.
+ */
+export const localPads = new Map<string, PadWire>();

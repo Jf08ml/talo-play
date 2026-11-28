@@ -134,6 +134,13 @@ export default function TroncoGame({
     if (!fresh.length) return;
     fresh.forEach((id) => seenOut.current!.add(id));
     const notes = fresh.filter((id) => id !== myId).map((id) => ({ id: `${id}${Date.now()}`, text: `${playerInfo(state, id).name} quedó afuera` }));
+    // Down to two (out of three or more): the final duel, announced big.
+    const standing = state.roster.filter((p) => !state.out[p]).length;
+    if (standing === 2 && state.roster.length > 2) {
+      // After the fall's own flash, so both show.
+      setTimeout(() => setFlash({ text: "¡Duelo final!", key: Date.now() }), 700);
+      playSound("whoosh");
+    }
     if (!notes.length) return;
     setFeed((f) => [...f, ...notes].slice(-3));
     // Not cleared on re-render: the state changes on every kick and the note must still go away.

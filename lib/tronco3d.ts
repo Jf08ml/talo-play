@@ -1,5 +1,6 @@
 import { tvDpr } from "@/lib/tvMode";
 import * as THREE from "three";
+import { groundFit, instancedModel, loadModel } from "./gltfUtil";
 import { JUMP_LEN, LOG_LENGTH, RING, jumpHeight, wrapPi, type Cue } from "./tronco";
 
 /**
@@ -13,6 +14,12 @@ import { JUMP_LEN, LOG_LENGTH, RING, jumpHeight, wrapPi, type Cue } from "./tron
  * streak that grows with its speed; a kick (seen as the log turning around)
  * throws wood chips and a shock ring; landings and falls raise dust, and the
  * fallen see stars.
+ *
+ * Models (Meshy, meshopt): the log, the stump and mushrooms
+ * (public/models/tronco/), bushes, rocks and flowers from Minigolf's and
+ * trees from Carreras' dressing. Until they load (or if they fail) the drawn
+ * versions show; in Modo TV ("lite") only the log and the stump are swapped,
+ * the scenery stays drawn.
  *
  * Axes: y is up; an angle θ on the ground is the point (cos θ, 0, −sin θ),
  * the same way the log's pivot turns (rotation.y = θ). Seen from behind a
@@ -130,6 +137,11 @@ export class TroncoScene {
   private lastShake = false;
   private lastTime = 0;
   private disposables: { dispose: () => void }[] = [];
+  /** Drawn log parts hidden once the model arrives (the bark mesh stays: it rolls). */
+  private drawnLog: THREE.Object3D[] = [];
+  private drawnStump: THREE.Object3D[] = [];
+  private drawnDecor = new THREE.Group();
+  private disposed = false;
 
   constructor(canvas: HTMLCanvasElement, { tv = false, lite = false }: { tv?: boolean; lite?: boolean } = {}) {
     this.tv = tv;
@@ -140,12 +152,28 @@ export class TroncoScene {
     this.renderer.shadowMap.enabled = !lite;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
-    this.scene.background = new THREE.Color("#A9DCFA");
-    this.scene.fog = new THREE.Fog("#A9DCFA", 18, 40);
+    // A sky that fades from deep blue to a warm horizon.
+    const skyCanvas = document.createElement("canvas");
+    skyCanvas.width = 4;
+    skyCanvas.height = 256;
+    const sg = skyCanvas.getContext("2d")!;
+    const grad = sg.createLinearGradient(0, 0, 0, 256);
+    grad.addColorStop(0, "#5FB4F0");
+    grad.addColorStop(0.6, "#A9DCFA");
+    grad.addColorStop(1, "#F4EBCF");
+    sg.fillStyle = grad;
+    sg.fillRect(0, 0, 4, 256);
+    const skyTex = new THREE.CanvasTexture(skyCanvas);
+    skyTex.colorSpace = THREE.SRGBColorSpace;
+    this.disposables.push(skyTex);
+    this.scene.background = skyTex;
+    this.scene.fog = new THREE.Fog("#D6EBF2", 16, 42);
 
-    this.scene.add(new THREE.HemisphereLight(0xe6f4ff, 0x6fae5a, 1.6));
-    const sun = new THREE.DirectionalLight(0xffffff, 2.2);
+    this.scene.add(new THREE.HemisphereLight(0xdff1ff, 0x5f9e4a, 1.5));
+    const sun = new THREE.DirectionalLight(0xfff0d6, 2.5);
     sun.position.set(6, 12, 4);
+    sun.shadow.bias = -0.0008;
+    sun.shadow.normalBias = 0.03;
     sun.castShadow = true;
     sun.shadow.mapSize.set(1024, 1024);
     const sc = sun.shadow.camera;
@@ -165,7 +193,22 @@ export class TroncoScene {
       return g;
     };
 
-    const grass = new THREE.Mesh(geo(new THREE.CircleGeometry(40, 48)), mat("#7CC86A"));
+    // Grass with lighter and darker patches (vertex colors).
+    const grassGeo = geo(new THREE.RingGeometry(0, 40, 72, 24));
+    const gp = grassGeo.attributes.position;
+    const gcol = new Float32Array(gp.count * 3);
+    const gc = new THREE.Color();
+    for (let i = 0; i < gp.count; i++) {
+      const x = gp.getX(i);
+      const y = gp.getY(i);
+      const n = Math.sin(x * 0.55 + Math.sin(y * 0.3) * 2) * 0.5 + Math.sin(y * 0.7 - x * 0.2) * 0.5;
+      gc.set("#7CC86A").offsetHSL(0.01 * n, 0.03 * n, 0.05 * n);
+      gcol.set([gc.r, gc.g, gc.b], i * 3);
+    }
+    grassGeo.setAttribute("color", new THREE.BufferAttribute(gcol, 3));
+    const grassMat = new THREE.MeshLambertMaterial({ color: "#FFFFFF", vertexColors: true });
+    this.disposables.push(grassMat);
+    const grass = new THREE.Mesh(grassGeo, grassMat);
     grass.rotation.x = -Math.PI / 2;
     grass.receiveShadow = true;
     this.scene.add(grass);
@@ -195,7 +238,7 @@ export class TroncoScene {
       c.position.set(p.x, 1.7, p.z);
       c.scale.setScalar(0.9 + (k % 3) * 0.25);
       c.castShadow = true;
-      this.scene.add(t, c);
+      this.drawnDecor.add(t, c);
     }
     const bush = geo(new THREE.SphereGeometry(0.5, 10, 8));
     for (let k = 0; k < 14; k++) {
@@ -204,7 +247,7 @@ export class TroncoScene {
       const b = new THREE.Mesh(bush, crownMats[k % 2]);
       b.position.set(p.x, 0.25, p.z);
       b.scale.set(1 + hash(k) * 0.6, 0.7 + hash(k + 3) * 0.3, 1 + hash(k + 5) * 0.6);
-      this.scene.add(b);
+      this.drawnDecor.add(b);
     }
 
     // Flowers (instanced per color) and a few rocks.
@@ -231,8 +274,9 @@ export class TroncoScene {
       r.scale.setScalar(0.5 + hash(k + 220) * 0.8);
       r.rotation.set(hash(k) * 3, hash(k + 1) * 3, 0);
       r.castShadow = true;
-      this.scene.add(r);
+      this.drawnDecor.add(r);
     }
+    this.scene.add(this.drawnDecor);
 
     // The stump and the log.
     const stump = new THREE.Mesh(geo(new THREE.CylinderGeometry(0.6, 0.7, 0.55, 20)), mat("#8A5A2B"));
@@ -242,6 +286,7 @@ export class TroncoScene {
     top.rotation.x = -Math.PI / 2;
     top.position.y = 0.555;
     this.scene.add(stump, top);
+    this.drawnStump.push(stump, top);
 
     const logLen = LOG_LENGTH;
     this.bark = new THREE.Mesh(geo(new THREE.CylinderGeometry(0.3, 0.3, logLen, 18)), mat("#8B5A2B"));
@@ -255,6 +300,7 @@ export class TroncoScene {
       ring.rotation.y = Math.PI / 2;
       ring.position.x = (logLen * k) / 6;
       this.log.add(ring);
+      this.drawnLog.push(ring);
     }
     // A knot and a little leafy twig, so the roll shows.
     const knot = new THREE.Mesh(geo(new THREE.SphereGeometry(0.09, 8, 6)), ringMat);
@@ -265,6 +311,7 @@ export class TroncoScene {
     leaf.position.set(0.9, -0.31, 0);
     leaf.scale.set(1.6, 0.5, 1);
     this.bark.add(leaf);
+    this.drawnLog.push(knot, leaf);
     const cap = new THREE.Mesh(geo(new THREE.CircleGeometry(0.3, 18)), mat("#E0B57E"));
     cap.rotation.y = Math.PI / 2;
     cap.position.x = logLen + 0.001;
@@ -273,6 +320,7 @@ export class TroncoScene {
     capRing.rotation.y = Math.PI / 2;
     capRing.position.x = logLen + 0.002;
     this.log.add(capRing);
+    this.drawnLog.push(cap, capRing);
     this.log.position.y = 0.34;
     this.pivot.add(this.log);
 
@@ -303,6 +351,85 @@ export class TroncoScene {
 
     this.bitGeo = { chip: geo(new THREE.BoxGeometry(0.12, 0.05, 0.07)), dust: geo(new THREE.IcosahedronGeometry(0.16, 0)) };
     this.bitMat = { chip: mat("#B9864F"), chip2: mat("#E0B57E"), dust: mat("#F3E6C4"), star: mat("#FFD400") };
+    this.loadModels();
+  }
+
+  /** Swaps the drawn log, stump and scenery for the models once they load. */
+  private async loadModels() {
+    const [log, stump, shrooms, bush, rocks, flowers, tree] = await Promise.all(
+      [
+        "/models/tronco/tronco.glb",
+        "/models/tronco/tocon.glb",
+        "/models/tronco/hongos.glb",
+        "/models/minigolf/arbusto.glb",
+        "/models/minigolf/rocas.glb",
+        "/models/minigolf/flores.glb",
+        "/models/carreras/deco/deco-arbol.glb",
+      ].map(loadModel),
+    );
+    if (this.disposed) return;
+    const keep = (r: { group: THREE.Group; dispose: () => void }) => {
+      this.disposables.push(r);
+      return r.group;
+    };
+    const one = new THREE.Matrix4();
+
+    if (log) {
+      // Long axis x, as long as the drawn log and 0.62 thick, centered on its axis.
+      const { size, center } = groundFit(log);
+      const base = new THREE.Matrix4()
+        .makeScale(LOG_LENGTH / size.x, 0.62 / size.y, 0.62 / size.z)
+        .multiply(new THREE.Matrix4().makeTranslation(0, -size.y / 2, 0))
+        .multiply(center);
+      const g = keep(instancedModel(log, [one], base));
+      // Inside the bark so it rolls with it; the bark is turned a quarter (its axis is its y).
+      g.rotation.z = -Math.PI / 2;
+      this.bark.add(g);
+      (this.bark.material as THREE.Material).visible = false;
+      this.drawnLog.forEach((o) => (o.visible = false));
+    }
+    if (stump) {
+      const { size, center } = groundFit(stump);
+      const k = 2 / Math.max(size.x, size.z);
+      this.scene.add(keep(instancedModel(stump, [one], new THREE.Matrix4().makeScale(k, k * 1.15, k).multiply(center))));
+      this.drawnStump.forEach((o) => (o.visible = false));
+    }
+    if (this.lite) return;
+
+    /** Copies around the meadow: n spots between radii r0 and r1, `height` tall (± spread). */
+    const scatter = (seed: number, n: number, r0: number, r1: number, height: number, spread = 0.3) => {
+      const out: THREE.Matrix4[] = [];
+      for (let k = 0; k < n; k++) {
+        const p = at(hash(seed + k * 3) * TAU, r0 + hash(seed + k * 3 + 1) * (r1 - r0));
+        const s = height * (1 - spread / 2 + hash(seed + k * 3 + 2) * spread);
+        const q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), hash(seed + k) * TAU);
+        out.push(new THREE.Matrix4().compose(p, q, new THREE.Vector3(s, s, s)));
+      }
+      return out;
+    };
+    /** Bakes the model 1 unit tall, sitting centered on the ground. */
+    const unit = (model: THREE.Object3D) => {
+      const { size, center } = groundFit(model);
+      const k = 1 / Math.max(0.001, size.y);
+      return new THREE.Matrix4().makeScale(k, k, k).multiply(center);
+    };
+    if (tree) {
+      // The same ring of trees as the drawn ones.
+      const spots: THREE.Matrix4[] = [];
+      for (let k = 0; k < 18; k++) {
+        const a = (k / 18) * TAU + (k % 3) * 0.2;
+        const p = at(a, 10 + (k % 4) * 2.2);
+        const s = 3 + (k % 3) * 0.7;
+        const q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), k * 1.3);
+        spots.push(new THREE.Matrix4().compose(p, q, new THREE.Vector3(s, s, s)));
+      }
+      this.scene.add(keep(instancedModel(tree, spots, unit(tree))));
+      this.drawnDecor.visible = false;
+    }
+    if (bush) this.scene.add(keep(instancedModel(bush, scatter(40, 14, 7.2, 9.7, 0.9), unit(bush))));
+    if (rocks) this.scene.add(keep(instancedModel(rocks, scatter(200, 8, RING + 2.3, RING + 6, 0.45, 0.6), unit(rocks))));
+    if (shrooms) this.scene.add(keep(instancedModel(shrooms, scatter(300, 10, RING + 1.7, RING + 5.5, 0.4, 0.5), unit(shrooms), { shadows: false })));
+    if (flowers) this.scene.add(keep(instancedModel(flowers, scatter(500, 12, RING + 1.8, RING + 7, 0.35, 0.4), unit(flowers), { shadows: false })));
   }
 
   private makeTalo(p: PlayerView): Talo {
@@ -673,6 +800,7 @@ export class TroncoScene {
   }
 
   dispose() {
+    this.disposed = true;
     for (const t of this.talos.values()) this.dropTalo(t);
     this.talos.clear();
     for (const b of this.bits) this.scene.remove(b.mesh);

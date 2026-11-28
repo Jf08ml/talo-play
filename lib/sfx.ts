@@ -10,7 +10,7 @@
  * keep their own audio.
  */
 
-export type SoundName = "place" | "capture" | "turn" | "good" | "bad" | "dice" | "tick" | "win" | "end" | "flip" | "whoosh";
+export type SoundName = "place" | "capture" | "turn" | "good" | "bad" | "dice" | "tick" | "win" | "end" | "flip" | "whoosh" | "shell" | "boom" | "splash" | "sink";
 
 const MUTE_KEY = "talo.sonido";
 
@@ -245,6 +245,25 @@ export function playSound(name: SoundName) {
       break;
     case "whoosh":
       sweep(t, 0.3, 0.45, 500, 2600);
+      break;
+    case "shell":
+      // A shell whistling down (Batalla naval).
+      tone(1400, t, 0.6, "sine", 0.07, 500);
+      sweep(t, 0.6, 0.12, 3000, 900);
+      break;
+    case "boom":
+      noise(t, 0.5, 0.9, 120);
+      noise(t, 0.25, 0.6, 600);
+      tone(90, t, 0.45, "sine", 0.4, 40);
+      break;
+    case "splash":
+      sweep(t, 0.45, 0.4, 2500, 700);
+      noise(t + 0.05, 0.3, 0.25, 1400);
+      break;
+    case "sink":
+      tone(180, t, 1.2, "sawtooth", 0.05, 55);
+      sweep(t + 0.1, 1.1, 0.3, 900, 150);
+      [0, 0.25, 0.45, 0.7].forEach((d, i) => tone(500 + i * 120, t + 0.3 + d, 0.08, "sine", 0.08, 900 + i * 150));
       break;
     case "win":
       [0, 4, 7, 12].forEach((s, i) => tone(N(s), t + i * 0.1, 0.25, "triangle", 0.22));

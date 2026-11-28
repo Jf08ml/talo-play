@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { aheadPoint, BALL_R, CUP_R, MILL_T, millAngle, type Hole } from "./minigolfSim";
 import type { DrawAim, DrawBall } from "./minigolfDraw";
+import { groundFit, instancedModel, loadModel } from "./gltfUtil";
 
 /**
  * Minigolf in 3D (three.js, browser only), drawn from the same hole and the
@@ -13,6 +14,11 @@ import type { DrawAim, DrawBall } from "./minigolfDraw";
  * the whole hole from one end. Drags are turned into hole directions from
  * the camera's heading (`screenToHoleVec`), so pulling down always shoots
  * "into" the screen.
+ *
+ * Around the hole, a park (`decorate`, Meshy models from public/models/minigolf/
+ * plus Carreras' trees): lawn, trees, bushes, rocks, flowers, a windmill whose
+ * blades turn and a sign with the hole's par by the tee. Placed from the hole's
+ * own numbers, so everyone sees the same park; never on the course.
  */
 
 export type CameraMode = "seguir" | "todo";
@@ -29,7 +35,7 @@ const WALL_H = 0.42;
 const WALL_T = 0.24;
 const COLORS = {
   sky: "#A9DCFA",
-  out: "#0E4429",
+  out: "#6DBE5C",
   green: "#00B26B",
   stripe: "#00A562",
   slope: "#00BD74",
@@ -94,6 +100,9 @@ export class GolfScene {
   private camYaw = 0;
   private camReady = false;
   /** The "todo" camera, worked out once per size. */
+  private windmill: THREE.Object3D | null = null;
+  private disposed = false;
+  private shadows: boolean;
   private overview: { target: THREE.Vector3; yaw: number; dist: number; height: number; aspect: number } | null = null;
   mode: CameraMode = "seguir";
 
@@ -102,6 +111,7 @@ export class GolfScene {
     private hole: Hole,
     shadows: boolean
   ) {
+    this.shadows = shadows;
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance" });
     this.renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
     this.renderer.shadowMap.enabled = shadows;
@@ -140,7 +150,20 @@ export class GolfScene {
     };
 
     // The ground around the hole.
-    const out = new THREE.Mesh(keep(new THREE.PlaneGeometry(span * 8, span * 8)), mat(COLORS.out));
+    // Lawn with lighter and darker patches (vertex colors).
+    const outGeo = keep(new THREE.PlaneGeometry(span * 8, span * 8, 48, 48));
+    const op = outGeo.attributes.position;
+    const ocol = new Float32Array(op.count * 3);
+    const oc = new THREE.Color();
+    for (let i = 0; i < op.count; i++) {
+      const x = op.getX(i);
+      const y = op.getY(i);
+      const n = Math.sin(x * 0.35 + Math.sin(y * 0.2) * 2) * 0.5 + Math.sin(y * 0.45 - x * 0.15) * 0.5;
+      oc.set(COLORS.out).offsetHSL(0.012 * n, 0.04 * n, 0.05 * n);
+      ocol.set([oc.r, oc.g, oc.b], i * 3);
+    }
+    outGeo.setAttribute("color", new THREE.BufferAttribute(ocol, 3));
+    const out = new THREE.Mesh(outGeo, mat("#FFFFFF", { vertexColors: true }));
     out.rotation.x = -Math.PI / 2;
     out.position.set(hole.w / 2, -0.02, hole.h / 2);
     out.receiveShadow = true;
@@ -329,6 +352,139 @@ export class GolfScene {
       this.scene.add(d);
       this.aimDots.push(d);
     }
+    this.decorate();
+  }
+
+  /** The park around the hole, once the models load. */
+  private async decorate() {
+    const h = this.hole;
+    const [tree, bush, rocks, flowers, mill, sign] = await Promise.all(
+      [
+        "/models/carreras/deco/deco-arbol.glb",
+        "/models/minigolf/arbusto.glb",
+        "/models/minigolf/rocas.glb",
+        "/models/minigolf/flores.glb",
+        "/models/minigolf/molino.glb",
+        "/models/minigolf/cartel-hoyo.glb",
+      ].map(loadModel),
+    );
+    if (this.disposed) return;
+    // A seeded random from the hole's shape: the same park on every screen.
+    let seed = (Math.round(h.w * 131 + h.h * 977 + h.cup.x * 37 + h.cup.y * 61 + h.par * 7) >>> 0) || 1;
+    const rnd = () => {
+      seed = (seed * 1664525 + 1013904223) >>> 0;
+      return seed / 4294967296;
+    };
+    const span = Math.max(h.w, h.h);
+    const cx = h.w / 2;
+    const cz = h.h / 2;
+    /** A spot on the lawn between `m0` and `m1` away from the hole's box. */
+    const spot = (m0: number, m1: number): THREE.Vector3 => {
+      for (let tries = 0; tries < 40; tries++) {
+        const x = -m1 + rnd() * (h.w + 2 * m1);
+        const z = -m1 + rnd() * (h.h + 2 * m1);
+        const dx = Math.max(-x, 0, x - h.w);
+        const dz = Math.max(-z, 0, z - h.h);
+        const d = Math.hypot(dx, dz);
+        if (d >= m0 && d <= m1) return new THREE.Vector3(x, 0, z);
+      }
+      return new THREE.Vector3(cx + span, 0, cz + span);
+    };
+    const place = (n: number, m0: number, m1: number, size: number, spread = 0.35) =>
+      Array.from({ length: n }, () => {
+        const p = spot(m0, m1);
+        const k = size * (1 - spread / 2 + rnd() * spread);
+        return new THREE.Matrix4().compose(p, new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), rnd() * Math.PI * 2), new THREE.Vector3(k, k, k));
+      });
+    const unit = (model: THREE.Object3D) => {
+      const { size, center } = groundFit(model);
+      const k = 1 / Math.max(0.001, size.y);
+      return new THREE.Matrix4().makeScale(k, k, k).multiply(center);
+    };
+    const add = (model: THREE.Object3D | null, at: THREE.Matrix4[], shadows = this.shadows) => {
+      if (!model) return;
+      const r = instancedModel(model, at, unit(model), { shadows });
+      this.disposables.push(r);
+      this.scene.add(r.group);
+    };
+    add(tree, place(14, 6.5, span * 1.1, 4.6));
+    add(bush, place(14, 1.4, span * 0.55, 1.1));
+    add(rocks, place(8, 1.2, span * 0.6, 0.7, 0.6));
+    add(flowers, place(16, 0.9, span * 0.5, 0.55), false);
+
+    if (mill) {
+      // A windmill by the far side of the hole, blades turning.
+      const m = mill.clone(true);
+      const { size, center } = groundFit(m);
+      const holder = new THREE.Group();
+      const inner = new THREE.Group();
+      inner.applyMatrix4(center);
+      inner.add(m);
+      holder.add(inner);
+      holder.scale.setScalar(5 / Math.max(0.001, size.y));
+      // Beyond the cup, seen from the tee: in front of whoever plays.
+      const dir = new THREE.Vector2(h.cup.x - h.tee.x, h.cup.y - h.tee.y).normalize();
+      let p = new THREE.Vector3(h.cup.x, 0, h.cup.y);
+      for (let k = 0; k < 80; k++) {
+        p = new THREE.Vector3(h.cup.x + dir.x * k * 0.5, 0, h.cup.y + dir.y * k * 0.5);
+        const dx = Math.max(-p.x, 0, p.x - h.w);
+        const dz = Math.max(-p.z, 0, p.z - h.h);
+        if (Math.hypot(dx, dz) > 3.2) break;
+      }
+      holder.position.copy(p);
+      holder.lookAt(cx, 0, cz);
+      m.traverse((o) => {
+        if ((o as THREE.Mesh).isMesh) o.castShadow = this.shadows;
+      });
+      this.windmill = m.getObjectByName("Pivote_aspas_Z") ?? null;
+      this.scene.add(holder);
+    }
+    if (sign) {
+      // By the tee, facing the course: «PAR n».
+      const m = sign.clone(true);
+      const { size, center } = groundFit(m);
+      const holder = new THREE.Group();
+      const inner = new THREE.Group();
+      inner.applyMatrix4(center);
+      inner.add(m);
+      holder.add(inner);
+      const k = 1.7 / Math.max(0.001, size.y);
+      holder.scale.setScalar(k);
+      m.traverse((o) => {
+        if ((o as THREE.Mesh).isMesh) o.castShadow = this.shadows;
+      });
+      const c = document.createElement("canvas");
+      c.width = 256;
+      c.height = 160;
+      const g = c.getContext("2d")!;
+      g.fillStyle = "#FFFFFF";
+      g.textAlign = "center";
+      g.textBaseline = "middle";
+      g.font = "bold 54px system-ui, sans-serif";
+      g.fillText("PAR", 128, 46);
+      g.font = "bold 96px system-ui, sans-serif";
+      g.fillText(String(h.par), 128, 114);
+      const tex = new THREE.CanvasTexture(c);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      const plate = new THREE.Mesh(new THREE.PlaneGeometry(size.x * 0.82, size.y * 0.5), new THREE.MeshBasicMaterial({ map: tex, transparent: true }));
+      plate.position.set(0, size.y * 0.68, size.z / 2 + 0.004);
+      holder.add(plate);
+      const plate2 = plate.clone();
+      plate2.rotation.y = Math.PI;
+      plate2.position.z = -plate.position.z;
+      holder.add(plate2);
+      this.disposables.push(tex, plate.geometry, plate.material as THREE.Material);
+      // The lawn spot nearest the tee, just off the course.
+      const tx = h.tee.x;
+      const tz = h.tee.y;
+      const toEdge = [tx, h.w - tx, tz, h.h - tz];
+      const side = toEdge.indexOf(Math.min(...toEdge));
+      const off = 1.3;
+      const pos = side === 0 ? [-off, tz] : side === 1 ? [h.w + off, tz] : side === 2 ? [tx, -off] : [tx, h.h + off];
+      holder.position.set(pos[0], 0, pos[1]);
+      holder.lookAt(cx, 0, cz);
+      this.scene.add(holder);
+    }
   }
 
   setSize(w: number, h: number) {
@@ -484,6 +640,7 @@ export class GolfScene {
       s.tex.offset.set(-k, 0);
     }
     this.flagCloth.rotation.y = Math.sin(v.now * 2.4) * 0.25;
+    if (this.windmill) this.windmill.rotation.z = v.now * 1.2;
 
     // Balls.
     const seen = new Set<string>();
@@ -530,6 +687,7 @@ export class GolfScene {
   }
 
   dispose() {
+    this.disposed = true;
     for (const [, m] of this.balls) {
       m.ball.geometry.dispose();
       m.ring.geometry.dispose();

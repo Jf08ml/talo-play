@@ -15,6 +15,35 @@ const GRASS = "#3DBE6E";
 const GRASS_LINE = "rgba(17,17,17,0.08)";
 const INK = "#111111";
 const WARN = "#FF5FA2";
+const SHALLOW = "#4F7BFF";
+const CLIFF_DARK = "#A88444";
+
+/** The coast's wobble (×radius): a small, fixed bump pattern so the island isn't a perfect circle. */
+const coast = (a: number) => 1 + 0.018 * Math.sin(5 * a + 1.3) + 0.012 * Math.sin(9 * a + 0.4) + 0.008 * Math.sin(14 * a + 2.1);
+
+/** Fixed scenery on the grass, in island units: tufts and flowers (drawn while the grass reaches them). */
+const SCENERY = Array.from({ length: 70 }, (_, i) => {
+  const h = (n: number) => {
+    const v = Math.sin(i * 91.7 + n * 47.3) * 43758.5453;
+    return v - Math.floor(v);
+  };
+  const r = Math.sqrt(h(1)) * (ISLAND_R - 0.6);
+  const a = h(2) * Math.PI * 2;
+  return { x: Math.cos(a) * r, y: Math.sin(a) * r, r, flower: h(3) < 0.35, color: ["#FFFFFF", "#FFD400", "#FF5FA2"][Math.floor(h(4) * 3)] };
+});
+/** Cracks on the sand, at fixed angles, that open as the island shrinks. */
+const CRACKS = Array.from({ length: 9 }, (_, i) => ({ a: i * 0.698 + Math.sin(i * 3.1) * 0.3, bend: Math.sin(i * 7.7) * 0.4 }));
+
+function islandPath(ctx: CanvasRenderingContext2D, cx: number, cy: number, R: number, phase = 0) {
+  ctx.beginPath();
+  for (let i = 0; i <= 72; i++) {
+    const a = (i / 72) * Math.PI * 2;
+    const r = R * coast(a + phase);
+    if (i === 0) ctx.moveTo(cx + Math.cos(a) * r, cy + Math.sin(a) * r);
+    else ctx.lineTo(cx + Math.cos(a) * r, cy + Math.sin(a) * r);
+  }
+  ctx.closePath();
+}
 
 export interface DrawBody {
   id: string;
@@ -31,6 +60,8 @@ export interface DrawBody {
   out: boolean;
   /** Not connected: drawn faded. */
   away?: boolean;
+  /** Mine (on a phone that shows the island): a yellow tag and an arrow over it. */
+  me?: boolean;
 }
 
 interface Particle {
@@ -147,28 +178,90 @@ export class IslandPainter {
     }
     this.lastRadius = radius;
 
-    // The island: a cliff below, sand rim, grass on top.
+    // The island: shallow water around it, foam, a layered cliff, sand, grass with tufts and flowers.
     if (radius > 0.05) {
       const R = radius * k;
+      ctx.fillStyle = SHALLOW;
+      islandPath(ctx, cx, cy + k * 0.2, R + k * 0.9, 0.3);
+      ctx.fill();
+      // Foam: a dashed white line hugging the coast, crawling around.
+      ctx.strokeStyle = "rgba(255,255,255,0.75)";
+      ctx.lineWidth = Math.max(2, k * 0.09);
+      ctx.setLineDash([k * 0.5, k * 0.35]);
+      ctx.lineDashOffset = -t * k * 0.6;
+      islandPath(ctx, cx, cy + k * 0.3, R + k * (0.22 + Math.sin(t * 2) * 0.05));
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.fillStyle = CLIFF_DARK;
+      islandPath(ctx, cx, cy + k * 0.42, R);
+      ctx.fill();
       ctx.fillStyle = CLIFF;
-      ctx.beginPath();
-      ctx.ellipse(cx, cy + k * 0.35, R, R, 0, 0, Math.PI * 2);
+      islandPath(ctx, cx, cy + k * 0.22, R);
       ctx.fill();
       ctx.fillStyle = warn && Math.floor(t * 4) % 2 === 0 ? WARN : SAND;
-      ctx.beginPath();
-      ctx.arc(cx, cy, R, 0, Math.PI * 2);
+      islandPath(ctx, cx, cy, R);
       ctx.fill();
+      // Cracks open on the sand once it starts shrinking.
+      const shrink = Math.min(1, Math.max(0, (ISLAND_R - radius) / (ISLAND_R * 0.5)));
+      if (shrink > 0) {
+        ctx.strokeStyle = "rgba(120,84,30,0.55)";
+        ctx.lineWidth = Math.max(1.2, k * 0.05);
+        ctx.lineCap = "round";
+        for (const c of CRACKS) {
+          const len = k * (0.25 + shrink * 0.6);
+          const x0 = cx + Math.cos(c.a) * R * coast(c.a);
+          const y0 = cy + Math.sin(c.a) * R * coast(c.a);
+          const ia = c.a + Math.PI;
+          ctx.beginPath();
+          ctx.moveTo(x0, y0);
+          ctx.lineTo(x0 + Math.cos(ia + c.bend) * len * 0.5, y0 + Math.sin(ia + c.bend) * len * 0.5);
+          ctx.lineTo(x0 + Math.cos(ia - c.bend) * len, y0 + Math.sin(ia - c.bend) * len);
+          ctx.stroke();
+        }
+      }
       const grassR = Math.max(0, R - k * 0.45);
-      ctx.fillStyle = GRASS;
-      ctx.beginPath();
-      ctx.arc(cx, cy, grassR, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.strokeStyle = GRASS_LINE;
-      ctx.lineWidth = Math.max(1, k * 0.05);
-      for (let r = 2.2; r * k < grassR; r += 2.2) {
-        ctx.beginPath();
-        ctx.arc(cx, cy, r * k, 0, Math.PI * 2);
-        ctx.stroke();
+      if (grassR > 0) {
+        ctx.fillStyle = GRASS;
+        islandPath(ctx, cx, cy, grassR, 1.7);
+        ctx.fill();
+        ctx.strokeStyle = GRASS_LINE;
+        ctx.lineWidth = Math.max(1, k * 0.05);
+        for (let r = 2.2; r * k < grassR; r += 2.2) {
+          ctx.beginPath();
+          ctx.arc(cx, cy, r * k, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+        // Tufts and flowers, only where the grass still reaches.
+        const reach = grassR / k - 0.25;
+        for (const sc of SCENERY) {
+          if (sc.r > reach) continue;
+          const x = sx(sc.x);
+          const y = sy(sc.y);
+          if (sc.flower) {
+            ctx.fillStyle = sc.color;
+            for (let p = 0; p < 4; p++) {
+              ctx.beginPath();
+              ctx.arc(x + Math.cos(p * 1.57) * k * 0.07, y + Math.sin(p * 1.57) * k * 0.07, k * 0.055, 0, Math.PI * 2);
+              ctx.fill();
+            }
+            ctx.fillStyle = "#FF7A1A";
+            ctx.beginPath();
+            ctx.arc(x, y, k * 0.04, 0, Math.PI * 2);
+            ctx.fill();
+          } else {
+            ctx.strokeStyle = "#2E9A57";
+            ctx.lineWidth = Math.max(1, k * 0.04);
+            const sway = Math.sin(t * 2 + sc.x) * k * 0.03;
+            ctx.beginPath();
+            ctx.moveTo(x - k * 0.1, y);
+            ctx.lineTo(x - k * 0.05 + sway, y - k * 0.16);
+            ctx.moveTo(x, y);
+            ctx.lineTo(x + sway, y - k * 0.2);
+            ctx.moveTo(x + k * 0.1, y);
+            ctx.lineTo(x + k * 0.06 + sway, y - k * 0.15);
+            ctx.stroke();
+          }
+        }
       }
       ctx.fillStyle = "rgba(17,17,17,0.12)";
       ctx.beginPath();
@@ -227,11 +320,22 @@ export class IslandPainter {
       const y = sy(b.y) - BODY_R * k - fontPx * 0.95;
       const tw = ctx.measureText(b.name).width + fontPx * 0.9;
       ctx.globalAlpha = b.away ? 0.55 : 1;
-      ctx.fillStyle = "rgba(17,17,17,0.78)";
+      ctx.fillStyle = b.me ? "#FFD400" : "rgba(17,17,17,0.78)";
       roundRect(ctx, x - tw / 2, y - fontPx * 0.72, tw, fontPx * 1.44, fontPx * 0.72);
       ctx.fill();
-      ctx.fillStyle = "#FFFFFF";
+      ctx.fillStyle = b.me ? "#111111" : "#FFFFFF";
       ctx.fillText(b.name, x, y + 1);
+      if (b.me) {
+        // A little bobbing arrow over the tag.
+        const ay = y - fontPx * 1.25 + Math.sin(t * 6) * fontPx * 0.15;
+        ctx.fillStyle = "#FFD400";
+        ctx.beginPath();
+        ctx.moveTo(x - fontPx * 0.45, ay - fontPx * 0.5);
+        ctx.lineTo(x + fontPx * 0.45, ay - fontPx * 0.5);
+        ctx.lineTo(x, ay);
+        ctx.closePath();
+        ctx.fill();
+      }
       ctx.globalAlpha = 1;
     }
   }
@@ -257,6 +361,24 @@ export class IslandPainter {
       ctx.arc(p.x, p.y, r * (1 - i * 0.08), 0, Math.PI * 2);
       ctx.fill();
     });
+    // Speed lines behind a dash.
+    if (b.dashing && trail.length > 1) {
+      const tail = trail[trail.length - 1];
+      const dx = x - tail.x;
+      const dy = y - tail.y;
+      const len = Math.hypot(dx, dy) || 1;
+      const nx = -dy / len;
+      const ny = dx / len;
+      ctx.strokeStyle = "rgba(255,255,255,0.7)";
+      ctx.lineWidth = Math.max(1.5, r * 0.08);
+      ctx.lineCap = "round";
+      for (const o of [-0.6, 0, 0.6]) {
+        ctx.beginPath();
+        ctx.moveTo(x - (dx / len) * r * 1.1 + nx * r * o, y - (dy / len) * r * 1.1 + ny * r * o);
+        ctx.lineTo(x - (dx / len) * r * 2.4 + nx * r * o, y - (dy / len) * r * 2.4 + ny * r * o);
+        ctx.stroke();
+      }
+    }
     ctx.globalAlpha = b.away ? 0.6 : 1 - fall * 0.5;
 
     // Shadow on the ground (not while falling).

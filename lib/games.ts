@@ -200,8 +200,8 @@ export const GAMES: Record<GameId, GameInfo> = {
     contexts: ["amigos", "grupo"],
     howTo: [
       "Mira tu carta a escondidas: tiene la palabra secreta, o te dice que eres el impostor.",
-      "Por turnos, cada uno da una pista de una palabra, sin regalarla.",
-      "Voten quién es el impostor. Si lo descubren, todavía puede ganar adivinando la palabra.",
+      "Por turnos, cada uno da una pista de una palabra, sin regalarla, las vueltas que quieran.",
+      "Cuando todos tocan «Adivinar», voten: si sale un inocente, el resto decide si sigue con pistas o vota de nuevo, hasta que se acaben sus oportunidades.",
     ],
   },
   quiensoy: {
@@ -485,13 +485,13 @@ export const GAMES: Record<GameId, GameInfo> = {
     title: "Empujones",
     path: "empujones",
     addedAt: "2026-11-24",
-    tagline: "Una isla en la tele y cada uno con su talo desde el celular: empuja a los demás al agua antes de que te empujen. La isla se achica y gana el último que queda arriba.",
+    tagline: "Cada uno con su talo desde el celular, en una isla que ven todos en el celular o en la tele: empuja a los demás al agua antes de que te empujen. La isla se achica y gana el último que queda arriba.",
     minPlayers: 1,
     maxPlayers: 8,
     duration: "3–6 min",
     contexts: ["amigos", "grupo", "pareja"],
     howTo: [
-      "Abre la isla en una computadora conectada a la tele o al proyector; cada uno entra desde su celular con el código.",
+      "Crea la sala y pasa el link: cada uno ve la isla en su celular, o todos en una tele si eliges la pantalla grande.",
       "Con el celular mueves tu talo: «Empujar» lo lanza contra el que tengas cerca y «Aguantar» te planta para que no te muevan.",
       "El que cae al agua queda afuera de la ronda. La isla se achica: gana la ronda el último arriba, y la partida el primero en ganar las rondas pedidas.",
     ],

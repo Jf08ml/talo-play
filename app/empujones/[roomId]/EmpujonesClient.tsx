@@ -35,6 +35,8 @@ import { RoomLoading, RoomNotFound, RoomError } from "@/components/RoomStatus";
 import { BackToRoomButton, RoomSettingsEditor } from "@/components/RoomSettings";
 import { useWakeLock } from "@/components/carreras/Controller";
 import Pad from "@/components/empujones/Pad";
+import PhoneIsland from "@/components/empujones/PhoneIsland";
+import type { PresenceMap } from "@/lib/presence";
 import { PRIMARY_BUTTON } from "@/components/ui";
 import { SETTINGS } from "../settings";
 import { placeIn, useAwardMatch } from "@/hooks/useAwardMatch";
@@ -45,10 +47,14 @@ const LEVEL = { facil: "fáciles", normal: "normales", dificil: "difíciles" } a
 
 function summary(meta: EmpujonesMeta): string {
   const bots = meta.bots ? `${meta.bots} ${meta.bots === 1 ? "bot" : "bots"} ${LEVEL[meta.botLevel]}` : "sin bots";
-  return `En pantalla grande · ${bots} · gana el primero en llegar a ${meta.target} rondas`;
+  return `${meta.view === "celular" ? "Cada uno en su celular" : "En pantalla grande"} · ${bots} · gana el primero en llegar a ${meta.target} rondas`;
 }
 
-/** Empujones on a phone: the waiting room, then the controller (the island is on the big screen). */
+/**
+ * Empujones on a phone: the waiting room, then the controller. On a big
+ * screen room the island is there; on a "celular" room every phone shows it
+ * above the controller.
+ */
 export default function EmpujonesClient({ roomId }: { roomId: string }) {
   const identity = useClientIdentity();
   const router = useRouter();
@@ -134,13 +140,13 @@ export default function EmpujonesClient({ roomId }: { roomId: string }) {
             settings={<RoomSettingsEditor settings={SETTINGS} roomId={roomId} meta={meta} />}
             onStart={() => startMatch(roomId, connected)}
           >
-            <ScreenCard roomId={roomId} />
-            <TryPad roomId={roomId} myId={myId} state={state} color={identity.color} />
+            {meta.view === "pantalla" && <ScreenCard roomId={roomId} />}
+            <TryPad roomId={roomId} myId={myId} state={state} color={identity.color} phone={meta.view === "celular"} presence={presence} />
           </WaitingRoom>
         </main>
       )}
 
-      {playing && state && <Playing roomId={roomId} state={state} live={live} myId={myId} />}
+      {playing && state && meta && <Playing roomId={roomId} state={state} live={live} myId={myId} phone={meta.view === "celular"} presence={presence} />}
 
       {status === "ready" && state && meta && state.status === "finished" && (
         <main className="mx-auto flex w-full max-w-md flex-col gap-3 p-4">
@@ -164,7 +170,21 @@ export default function EmpujonesClient({ roomId }: { roomId: string }) {
 }
 
 /** In the waiting room: the controller already works, to try it on the screen's island. */
-function TryPad({ roomId, myId, state, color }: { roomId: string; myId: string; state: EmpujonesState; color: string }) {
+function TryPad({
+  roomId,
+  myId,
+  state,
+  color,
+  phone,
+  presence,
+}: {
+  roomId: string;
+  myId: string;
+  state: EmpujonesState;
+  color: string;
+  phone: boolean;
+  presence: PresenceMap;
+}) {
   const watching = !!state.watching[myId];
   return (
     <div className="flex flex-col gap-3 rounded-[20px] border border-white/[0.08] bg-[#1c1c1c] p-4">
@@ -172,7 +192,11 @@ function TryPad({ roomId, myId, state, color }: { roomId: string; myId: string; 
         <div>
           <p className="font-bold text-white">{watching ? "Vas a mirar" : "Prueba el control"}</p>
           <p className="mt-0.5 text-sm text-white/60">
-            {watching ? "No vas a tener talo en la isla. Puedes cambiarlo hasta que empiece." : "Tu talo ya está en la isla de la pantalla: camina y empuja mientras esperan."}
+            {watching
+              ? "No vas a tener talo en la isla. Puedes cambiarlo hasta que empiece."
+              : phone
+                ? "Tu talo ya está en la isla (el de la flecha): camina y empuja mientras esperan."
+                : "Tu talo ya está en la isla de la pantalla: camina y empuja mientras esperan."}
           </p>
         </div>
         <button
@@ -182,9 +206,15 @@ function TryPad({ roomId, myId, state, color }: { roomId: string; myId: string; 
           <Eye className="h-3.5 w-3.5" /> {watching ? "Quiero jugar" : "Prefiero mirar"}
         </button>
       </div>
+      {phone && <PhoneIsland roomId={roomId} state={state} presence={presence} myId={myId} className="relative aspect-square w-full rounded-[20px] sm:aspect-[4/3]" />}
       {!watching && (
         <div className="flex">
-          <Pad roomId={roomId} clientId={myId} color={color} />
+          <Pad
+            roomId={roomId}
+            clientId={myId}
+            color={color}
+            className={phone ? "h-56 flex-1 rounded-[24px] bg-white/[0.04] ring-1 ring-white/[0.08]" : undefined}
+          />
         </div>
       )}
     </div>
@@ -192,7 +222,21 @@ function TryPad({ roomId, myId, state, color }: { roomId: string; myId: string; 
 }
 
 /** Mid-match: my controller (or, if I'm not in this match, a note to watch the screen). */
-function Playing({ roomId, state, live, myId }: { roomId: string; state: EmpujonesState; live: EmpLive | null; myId: string }) {
+function Playing({
+  roomId,
+  state,
+  live,
+  myId,
+  phone,
+  presence,
+}: {
+  roomId: string;
+  state: EmpujonesState;
+  live: EmpLive | null;
+  myId: string;
+  phone: boolean;
+  presence: PresenceMap;
+}) {
   useWakeLock();
   const now = useServerNow(true, 200);
   const inMatch = state.roster.includes(myId);
@@ -214,6 +258,18 @@ function Playing({ roomId, state, live, myId }: { roomId: string; state: Empujon
   useEffect(() => {
     if (out) navigator.vibrate?.([120, 60, 200]);
   }, [out]);
+
+  if (!inMatch && phone) {
+    return (
+      <ControllerShell className="gap-2">
+        <div className="flex items-center justify-between gap-2 rounded-[20px] bg-[#1c1c1c] px-3 py-2 ring-1 ring-white/[0.08]">
+          <p className="text-sm font-bold text-white">Estás mirando: entras en la próxima partida.</p>
+          <ControllerActions game="empujones" />
+        </div>
+        <PhoneIsland roomId={roomId} state={state} presence={presence} myId={myId} className="relative min-h-0 flex-1 rounded-[24px]" />
+      </ControllerShell>
+    );
+  }
 
   if (!inMatch) {
     return (
@@ -240,7 +296,7 @@ function Playing({ roomId, state, live, myId }: { roomId: string; state: Empujon
         <span className="h-9 w-9 shrink-0 rounded-full border-[3px] border-talo-ink" style={{ background: info.color }} />
         <div className="min-w-0 flex-1">
           <p className={`truncate font-bold ${out ? "text-[#FF5FA2]" : "text-white"}`}>{line}</p>
-          <p className="text-xs text-white/50 landscape:hidden">Mira tu talo en la pantalla: es el de este color.</p>
+          <p className="text-xs text-white/50 landscape:hidden">{phone ? "Tu talo es el de la flecha amarilla." : "Mira tu talo en la pantalla: es el de este color."}</p>
         </div>
         <div className="flex shrink-0 flex-col items-end">
           <span className="flex gap-1">
@@ -254,8 +310,48 @@ function Playing({ roomId, state, live, myId }: { roomId: string; state: Empujon
         </div>
         <ControllerActions game="empujones" />
       </div>
-      <Pad roomId={roomId} clientId={myId} color={info.color} locked={out || counting || between} />
+      {phone ? (
+        // Upright: the island on top, the controls below. Sideways: the controls over the island.
+        <div className="relative flex min-h-0 flex-1 flex-col gap-2 landscape:block">
+          <PhoneIsland
+            roomId={roomId}
+            state={state}
+            presence={presence}
+            myId={myId}
+            className="relative min-h-0 flex-1 rounded-[24px] landscape:absolute landscape:inset-0"
+          />
+          {(counting || between) && <PhoneBanner state={state} myId={myId} left={left} between={between} />}
+          <Pad
+            roomId={roomId}
+            clientId={myId}
+            color={info.color}
+            locked={out || counting || between}
+            className="h-[40%] shrink-0 rounded-[24px] bg-white/[0.04] ring-1 ring-white/[0.08] landscape:absolute landscape:inset-0 landscape:h-auto landscape:bg-transparent landscape:ring-0"
+          />
+        </div>
+      ) : (
+        <Pad roomId={roomId} clientId={myId} color={info.color} locked={out || counting || between} />
+      )}
     </ControllerShell>
+  );
+}
+
+/** Over the island on a phone: the countdown, or who won the round. */
+function PhoneBanner({ state, myId, left, between }: { state: EmpujonesState; myId: string; left: number; between: boolean }) {
+  const w = state.lastWinner;
+  return (
+    <div className="pointer-events-none absolute inset-x-0 top-0 z-10 flex h-[60%] items-center justify-center landscape:h-full">
+      {between ? (
+        <div className="animate-celebration-in flex flex-col items-center gap-1 rounded-3xl bg-talo-ink/90 px-6 py-4 text-center">
+          <p className="text-sm font-bold text-white/60">Ronda {state.lastRound + 1}</p>
+          <p className="font-display text-3xl text-white">{w ? (w === myId ? "¡La ganaste tú!" : `¡Para ${playerInfo(state, w).name}!`) : "¡Se cayeron todos!"}</p>
+        </div>
+      ) : (
+        <span key={left} className="animate-celebration-in font-display text-8xl leading-none text-white drop-shadow-[0_5px_0_rgba(0,0,0,0.35)]">
+          {left}
+        </span>
+      )}
+    </div>
   );
 }
 

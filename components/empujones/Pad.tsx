@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Keyboard } from "lucide-react";
 import { AdjustButton, PadSurface, usePadSettings } from "@/components/PadKit";
 import { padDefaults, type PadControl } from "@/lib/padLayout";
-import { openPad, type PadWire } from "@/lib/empujonesRoom";
+import { localPads, openPad, type PadWire } from "@/lib/empujonesRoom";
 import { DASH_COOLDOWN, GRIP_DRAIN, GRIP_FILL, GRIP_MIN } from "@/lib/empujones";
 
 /**
@@ -65,11 +65,13 @@ function useSender(roomId: string, clientId: string) {
     const p = openPad(roomId, clientId);
     pad.current = p;
     p.send(wire.current);
+    localPads.set(`${roomId}/${clientId}`, wire.current);
     return () => {
       if (timer.current) clearTimeout(timer.current);
       timer.current = null;
       p.close();
       pad.current = null;
+      localPads.delete(`${roomId}/${clientId}`);
     };
   }, [roomId, clientId]);
 
@@ -77,6 +79,7 @@ function useSender(roomId: string, clientId: string) {
   const send = (patch: Partial<PadWire>, urgent = false) => {
     wire.current = { ...wire.current, ...patch };
     presses.set(`${roomId}/${clientId}`, wire.current.d);
+    localPads.set(`${roomId}/${clientId}`, wire.current);
     const go = () => {
       timer.current = null;
       lastAt.current = performance.now();
@@ -93,7 +96,19 @@ function useSender(roomId: string, clientId: string) {
   return { send, read };
 }
 
-export default function Pad({ roomId, clientId, color, locked = false }: { roomId: string; clientId: string; color: string; locked?: boolean }) {
+export default function Pad({
+  roomId,
+  clientId,
+  color,
+  locked = false,
+  className = "min-h-[46vh] flex-1 rounded-[24px] bg-white/[0.04] ring-1 ring-white/[0.08]",
+}: {
+  roomId: string;
+  clientId: string;
+  color: string;
+  locked?: boolean;
+  className?: string;
+}) {
   const { send, read } = useSender(roomId, clientId);
   const [bracing, setBracing] = useState(false);
   const [settings, setSettings] = usePadSettings("empujones.controles", DEFAULTS);
@@ -225,7 +240,7 @@ export default function Pad({ roomId, clientId, color, locked = false }: { roomI
         face: (id) => (id === "empujar" ? dashFace() : braceFace()),
         sens: { label: "Sensibilidad joystick", min: 0.5, max: 2 },
       }}
-      className={`min-h-[46vh] flex-1 rounded-[24px] bg-white/[0.04] ring-1 ring-white/[0.08] ${locked ? "opacity-60" : ""}`}
+      className={`${className} ${locked ? "opacity-60" : ""}`}
     >
       {(place) => (
         <>

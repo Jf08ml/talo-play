@@ -18,6 +18,7 @@ import {
   type PeriodStats,
 } from "@/lib/dailyStats";
 import { countryOfTimeZone } from "@/lib/timezones";
+import LiveRooms from "./LiveRooms";
 import { useAccount } from "@/components/AccountProvider";
 import { signInWithGoogle } from "@/lib/account";
 import {
@@ -66,6 +67,35 @@ function totals(days: DayStats[]): Totals {
   );
 }
 
+const TABS = [
+  { id: "resumen", label: "Resumen" },
+  { id: "usuarios", label: "Usuarios" },
+  { id: "juegos", label: "Juegos" },
+  { id: "dias", label: "Día por día" },
+  { id: "comunidad", label: "Comunidad" },
+] as const;
+
+type Tab = (typeof TABS)[number]["id"];
+
+/** The open tab, kept in the URL's hash (#juegos…) so a reload or a shared link opens it. */
+function useTab(): [Tab, (t: Tab) => void] {
+  const [tab, setTabState] = useState<Tab>("resumen");
+  useEffect(() => {
+    const read = () => {
+      const h = window.location.hash.slice(1);
+      setTabState(TABS.some((t) => t.id === h) ? (h as Tab) : "resumen");
+    };
+    read();
+    window.addEventListener("hashchange", read);
+    return () => window.removeEventListener("hashchange", read);
+  }, []);
+  const setTab = (t: Tab) => {
+    setTabState(t);
+    history.replaceState(null, "", t === "resumen" ? window.location.pathname : `#${t}`);
+  };
+  return [tab, setTab];
+}
+
 /** The internal page: our own per-day counts (lib/dailyStats.ts), next to what GA shows. */
 export default function StatsClient() {
   const [days, setDays] = useState<DayStats[] | null>(null);
@@ -86,7 +116,17 @@ export default function StatsClient() {
       .catch(() => setError(true));
   }, []);
 
+  const [tab, setTab] = useTab();
+
   if (!isFirebaseConfigured()) return <FirebaseSetupNotice />;
+
+  const data = error ? (
+    <p className={CARD}>No se pudieron leer las estadísticas.</p>
+  ) : !days ? (
+    <p className="text-talo-text-2">Cargando…</p>
+  ) : (
+    <Dashboard tab={tab} days={days} allTime={allTime} weeks={weeks} months={months} />
+  );
 
   return (
     <div className="talo-light flex flex-1 flex-col">
@@ -97,19 +137,29 @@ export default function StatsClient() {
           <p className="max-w-2xl text-[17px] font-medium leading-[1.4] sm:text-[20px]">
             Lo que cuenta Talo por su cuenta, día por día (días en hora UTC). Para fuentes y páginas, mira Google Analytics.
           </p>
+          <OwnBrowser />
         </div>
       </section>
 
+      <nav aria-label="Secciones" className="sticky top-0 z-20 border-b-2 border-talo-ink bg-white">
+        <div className="mx-auto flex max-w-[1360px] gap-1 overflow-x-auto px-4 py-2 sm:px-10">
+          {TABS.map((t) => (
+            <button
+              key={t.id}
+              type="button"
+              aria-current={tab === t.id ? "page" : undefined}
+              onClick={() => setTab(t.id)}
+              className={`shrink-0 rounded-full px-4 py-2 text-[15px] font-bold ${tab === t.id ? "bg-talo-ink text-white" : "text-talo-ink hover:bg-talo-surface"}`}
+            >
+              {t.label}
+            </button>
+          ))}
+        </div>
+      </nav>
+
       <div className="mx-auto flex w-full max-w-[1360px] flex-1 flex-col gap-4 px-4 py-8 sm:gap-6 sm:px-10 sm:py-14">
-        {error ? (
-          <p className={CARD}>No se pudieron leer las estadísticas.</p>
-        ) : !days ? (
-          <p className="text-talo-text-2">Cargando…</p>
-        ) : (
-          <Dashboard days={days} allTime={allTime} weeks={weeks} months={months} />
-        )}
-        <Community />
-        <OwnBrowser />
+        {tab === "resumen" && <LiveRooms />}
+        {tab === "comunidad" ? <Community /> : data}
       </div>
       <SiteFooter />
     </div>
@@ -117,11 +167,13 @@ export default function StatsClient() {
 }
 
 function Dashboard({
+  tab,
   days,
   allTime,
   weeks,
   months,
 }: {
+  tab: Tab;
   days: DayStats[];
   allTime: PlayStats;
   weeks: PeriodStats[];
@@ -150,22 +202,19 @@ function Dashboard({
     );
   }
 
-  return (
-    <>
-      <p className="text-[15px] font-semibold text-talo-text-2">Contando desde el {label(since)}.</p>
-      <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
-        <Tile title="Visitas" hint="suma de cada día, no únicos" now={week.visits} before={prevWeek.visits} />
-        <Tile title="Nuevos" hint="primera vez en Talo" now={week.new} before={prevWeek.new} />
-        <Tile title="Entradas a salas" hint="personas jugando" now={week.plays} before={prevWeek.plays} />
-        <Tile title="Salas creadas" hint="desde un lobby" now={week.rooms} before={prevWeek.rooms} />
+  if (tab === "usuarios") {
+    return (
+      <div className="grid grid-cols-1 items-start gap-4 sm:gap-6 xl:grid-cols-2">
+        <Uniques today={today} weeks={weeks} months={months} />
+        <Countries today={today} weeks={weeks} months={months} />
       </div>
+    );
+  }
 
-      <Uniques today={today} weeks={weeks} months={months} />
+  if (tab === "dias") return <DayTable days={lastDays(30).reverse()} />;
 
-      <DailyChart days={lastDays(30)} />
-
-      <Countries today={today} weeks={weeks} months={months} />
-
+  if (tab === "juegos") {
+    return (
       <section className={CARD}>
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
           <h2 className={H2}>Por juego</h2>
@@ -185,8 +234,19 @@ function Dashboard({
         </div>
         <GameTable days={lastDays(range)} allTime={allTime} />
       </section>
+    );
+  }
 
-      <DayTable days={lastDays(30).reverse()} />
+  return (
+    <>
+      <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
+        <Tile title="Visitas" hint="suma de cada día, no únicos" now={week.visits} before={prevWeek.visits} />
+        <Tile title="Nuevos" hint="primera vez en Talo" now={week.new} before={prevWeek.new} />
+        <Tile title="Entradas a salas" hint="personas jugando" now={week.plays} before={prevWeek.plays} />
+        <Tile title="Salas creadas" hint="desde un lobby" now={week.rooms} before={prevWeek.rooms} />
+      </div>
+      <DailyChart days={lastDays(30)} />
+      <p className="text-[14px] font-semibold text-talo-text-2">Contando desde el {label(since)}.</p>
     </>
   );
 }
@@ -546,17 +606,13 @@ function OwnBrowser() {
     ownListeners.forEach((l) => l());
   };
   return (
-    <section className={CARD}>
-      <h2 className={H2}>Este navegador</h2>
-      <p className="mt-2 max-w-2xl text-[15px] text-talo-text-2">
-        Márcalo en los navegadores de quienes hacemos Talo para no inflar los números: deja de sumar aquí y Google
-        Analytics lo marca como tráfico interno.
-      </p>
-      <label className="mt-4 flex w-fit cursor-pointer items-center gap-3 text-[16px] font-bold">
-        <input type="checkbox" checked={own} onChange={toggle} className="h-5 w-5 accent-talo-ink" />
-        No contar este navegador
-      </label>
-    </section>
+    <label
+      className="mt-1 flex w-fit cursor-pointer items-center gap-2.5 text-[15px] font-bold"
+      title="Márcalo en los navegadores de quienes hacemos Talo para no inflar los números: deja de sumar aquí y Google Analytics lo marca como tráfico interno."
+    >
+      <input type="checkbox" checked={own} onChange={toggle} className="h-5 w-5 accent-talo-ink" />
+      No contar este navegador <span className="font-medium text-talo-ink/70">(somos del equipo)</span>
+    </label>
   );
 }
 

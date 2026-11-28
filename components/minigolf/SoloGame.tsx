@@ -198,6 +198,7 @@ export default function SoloGame({ start, onExit }: { start: SoloStart; onExit: 
           >
             {holeDone !== null && (
               <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 rounded-xl bg-black/55 p-4 text-center">
+                {holeDone === 1 && <Confetti />}
                 <p className="animate-celebration-in font-display text-4xl">{scoreName(holeDone, hole.par)}</p>
                 <p className="text-sm text-white/80">
                   {holeDone} {holeDone === 1 ? "golpe" : "golpes"} · par {hole.par}

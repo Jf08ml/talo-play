@@ -120,6 +120,7 @@ export default function Field({
           r.dead = RESPAWN_S;
           r.deaths++;
           r.vx = r.vy = 0;
+          painter.event({ died: true }, r, p.color);
           playSound("bad");
         }
         i.respawn = false;
@@ -131,6 +132,7 @@ export default function Field({
             i.grav = "";
             first = false;
           }
+          painter.event(ev, r, p.color);
           if (ev.turned || ev.pulsed) playSound("flip");
           if (ev.died) playSound("bad");
           if (ev.checkpoint) playSound("good");

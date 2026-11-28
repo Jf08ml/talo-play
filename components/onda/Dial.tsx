@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, type PointerEvent } from "react";
 import { Minus, Plus } from "lucide-react";
 import { BANDS } from "@/lib/onda";
+import { playSound } from "@/lib/sfx";
 
 const W = 320;
 const H = 182;
@@ -27,6 +28,16 @@ function wedge(from: number, to: number, radius = R): string {
 /** Center (4) yellow, then orange (3) and pink (2). */
 const BAND_COLORS = ["#FFD400", "#FF7A1A", "#FF5FA2"];
 const FACE = "#2a2a2a";
+/** The two ends of the scale: blue on the left, pink on the right. */
+const LEFT_COLOR = "#2D5BFF";
+const RIGHT_COLOR = "#FF5FA2";
+
+/** An arc (no fill) along the rim from `from` to `to`. */
+function rim(from: number, to: number, radius: number): string {
+  const [x1, y1] = at(from, radius);
+  const [x2, y2] = at(to, radius);
+  return `M${x1},${y1} A${radius},${radius} 0 0 1 ${x2},${y2}`;
+}
 const INK = "#111111";
 
 export interface DialNeedle {
@@ -72,14 +83,22 @@ export default function Dial({
   const valueRef = useRef(value ?? 50);
   const [open, setOpen] = useState(!reveal);
 
+  // A soft tick every 5 while the needle moves.
+  const lastTick = useRef(Math.round((value ?? 50) / 5));
   useEffect(() => {
     valueRef.current = value ?? 50;
-  }, [value]);
+    const notch = Math.round((value ?? 50) / 5);
+    if (onChange && notch !== lastTick.current) playSound("tick");
+    lastTick.current = notch;
+  }, [value, onChange]);
 
   // The cover swings open a moment after the reveal shows up.
   useEffect(() => {
     if (!reveal) return;
-    const t = setTimeout(() => setOpen(true), 350);
+    const t = setTimeout(() => {
+      setOpen(true);
+      playSound("whoosh");
+    }, 350);
     return () => clearTimeout(t);
   }, [reveal]);
 
@@ -146,6 +165,8 @@ export default function Dial({
           </clipPath>
         </defs>
         <path d={wedge(0, 100, R + 8)} fill={INK} />
+        <path d={rim(0, 49.5, R + 4)} fill="none" stroke={LEFT_COLOR} strokeWidth={4} />
+        <path d={rim(50.5, 100, R + 4)} fill="none" stroke={RIGHT_COLOR} strokeWidth={4} />
         <path d={wedge(0, 100)} fill={FACE} />
         {/* Ticks every 10. */}
         {Array.from({ length: 11 }, (_, i) => {
@@ -176,6 +197,13 @@ export default function Dial({
               });
             })}
           </g>
+        )}
+        {/* The bull's-eye pulses once the cover is off. */}
+        {showBands && reveal && open && (
+          <circle cx={at(target, R - 30)[0]} cy={at(target, R - 30)[1]} r={6} fill="none" stroke="#ffffff" strokeWidth={2.5}>
+            <animate attributeName="r" values="4;18;4" dur="1.4s" repeatCount="3" />
+            <animate attributeName="stroke-opacity" values="1;0;1" dur="1.4s" repeatCount="3" />
+          </circle>
         )}
         {/* The cover: swings away clockwise on a reveal. */}
         {reveal && (
@@ -225,8 +253,12 @@ export default function Dial({
         <circle cx={CX} cy={CY} r="13" fill={INK} stroke="#ffffff" strokeOpacity={0.6} strokeWidth="2" />
       </svg>
       <div className="mt-2 flex items-start justify-between gap-4 text-[15px] font-bold leading-tight text-white">
-        <span className="max-w-[45%] text-left">← {left}</span>
-        <span className="max-w-[45%] text-right">{right} →</span>
+        <span className="max-w-[45%] rounded-lg px-2 py-1 text-left" style={{ backgroundColor: LEFT_COLOR }}>
+          ← {left}
+        </span>
+        <span className="max-w-[45%] rounded-lg px-2 py-1 text-right text-talo-ink" style={{ backgroundColor: RIGHT_COLOR }}>
+          {right} →
+        </span>
       </div>
       {onChange && value !== undefined && (
         <div className="mt-3 flex items-center justify-center gap-3">

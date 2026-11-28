@@ -336,26 +336,43 @@ export const GUIDES: Record<GameId, Guide> = {
     ],
   },
   impostor: {
-    goal: "Si eres del grupo: descubrir al impostor. Si eres el impostor: que no te descubran (o adivinar la palabra).",
+    goal: "Si eres del grupo: encontrar al impostor antes de que se acaben sus oportunidades. Si eres el impostor: que no te descubran.",
     sections: [
       {
-        title: "Las cartas",
+        title: "1. Las cartas",
         text: [
-          "Cada uno mira su carta a escondidas. Todos tienen la misma palabra secreta, menos uno: el impostor, que no la sabe (según la sala, ve la categoría).",
+          "Cada uno mira su carta a escondidas. Todos tienen la misma palabra secreta, menos el impostor, que no la sabe (según la sala, ve la categoría).",
+          "Desde 7 jugadores hay dos impostores, y ninguno sabe quién es el otro.",
         ],
       },
       {
-        title: "Las pistas",
+        title: "2. Las pistas",
         text: [
-          "Por turnos, cada uno dice una pista sobre la palabra: que demuestre que la sabes, pero sin regalársela al impostor.",
-          "El impostor tiene que inventar una pista creíble escuchando a los demás. Según la sala, las pistas se escriben en la app o se dicen en voz alta.",
+          "Por turnos, cada uno da una pista de una palabra: que demuestre que la sabes, pero sin regalársela al impostor. El impostor inventa la suya escuchando a los demás. Según la sala, se escriben en la app o se dicen en voz alta.",
+          "Den todas las vueltas de pistas que quieran. Cuando sospeches de alguien, toca «Adivinar». La votación empieza cuando lo tocan todos.",
         ],
       },
       {
-        title: "La votación",
+        title: "3. La votación",
         text: [
-          "Todos votan quién creen que es el impostor. Si hay empate o eligen mal, gana el impostor.",
-          "Si lo descubren, tiene una última chance: si adivina la palabra, gana igual. Grupo: +1 cada uno. Impostor: +2.",
+          "Toca el talo de quien crees que es el impostor (puedes cambiar el voto). Después elige «Revelar» o «Seguir con pistas».",
+          "Si son más los que eligen revelar, se ve quién era. Si no, vuelven a dar pistas y los votos quedan guardados.",
+        ],
+      },
+      {
+        title: "4. Si votaron a un inocente",
+        text: [
+          "Sale del juego y el grupo gasta una oportunidad. Los que quedan deciden: dar más pistas o votar de nuevo («Adivinar» otra vez).",
+          "Oportunidades: 1 con 3 jugadores, 2 con 4 a 8 y 3 con 9 o más. Por ejemplo, con 4 jugadores: si fallan la primera, quedan 3 y tienen una oportunidad más; si fallan otra vez, gana el impostor.",
+          "Si la votación empata, no sale nadie y no gastan oportunidad.",
+        ],
+      },
+      {
+        title: "5. Quién gana",
+        text: [
+          "El grupo gana cuando vota al impostor (con dos, cuando votaron a los dos). El impostor gana si se acaban las oportunidades o si quedan tantos impostores como inocentes.",
+          "Si la sala tiene «Última chance del impostor», el impostor descubierto puede arriesgar la palabra: si acierta, gana igual.",
+          "Puntos: si gana el grupo, +1 cada uno (también los que salieron). Si gana el impostor, +2.",
         ],
       },
     ],
@@ -613,10 +630,10 @@ export const GUIDES: Record<GameId, Guide> = {
     goal: "Tirar a los demás al agua y ser el último talo que queda arriba de la isla.",
     sections: [
       {
-        title: "La pantalla y los celulares",
+        title: "Dónde se ve la isla",
         text: [
-          "La isla se ve en una pantalla grande: una computadora conectada a la tele o al proyector. El que crea la sala lo hace desde esa computadora, y ahí se abre la isla con el código.",
-          "Cada uno entra desde su celular con el código o el link: el celular es el control. Tu talo es el de tu color, con tu nombre arriba.",
+          "Al crear la sala eliges: «Cada uno en su celular» (cada uno ve la isla arriba y el control abajo; sirve también a distancia) o «En una pantalla grande» (la isla se ve en una computadora conectada a la tele o al proyector, que es donde se crea la sala).",
+          "Cada uno entra desde su celular con el código o el link. Tu talo es el de tu color, con tu nombre arriba; en el celular, además, tiene una flecha amarilla.",
           "Mientras esperan, ya pueden caminar y empujarse para probar: el que se cae vuelve enseguida.",
         ],
       },

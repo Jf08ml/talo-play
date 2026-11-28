@@ -14,39 +14,20 @@ import {
   playAgain,
   playerInfo,
   playersIn,
-  reportRound,
   startMatch,
   subscribeEmpujones,
   subscribePads,
-  writeLive,
   type EmpujonesMeta,
   type EmpujonesState,
   type PadWire,
 } from "@/lib/empujonesRoom";
-import {
-  ISLAND_R,
-  SHRINK_FROM,
-  SINK_FROM,
-  botInput,
-  islandRadius,
-  newBody,
-  newBrain,
-  onIsland,
-  pusherOf,
-  spawnBodies,
-  stepWorld,
-  type Body,
-  type BotBrain,
-  type PadInput,
-} from "@/lib/empujones";
-import { IslandPainter, type DrawBody } from "@/lib/empujonesDraw";
-import { mulberry32 } from "@/lib/random";
+import { SHRINK_FROM, SINK_FROM, type PadInput } from "@/lib/empujones";
+import { runIsland } from "@/components/empujones/island";
 import { subscribePresence, type PresenceMap } from "@/lib/presence";
-import { serverNow } from "@/lib/serverTime";
 import { roomPath } from "@/lib/games";
 import RoomQR from "@/components/RoomQR";
 import { backToWaiting, watchRoomMeta } from "@/lib/roomSettings";
-import { installUnlock, isMuted, playSound, setMuted, subscribeMuted } from "@/lib/sfx";
+import { installUnlock, isMuted, setMuted, subscribeMuted } from "@/lib/sfx";
 import { useServerNow } from "@/hooks/useServerNow";
 import { useCountdownTicks } from "@/hooks/useSound";
 import { useWakeLock } from "@/components/carreras/Controller";
@@ -66,9 +47,6 @@ import { PRIMARY_BUTTON } from "@/components/ui";
  */
 
 type Status = "loading" | "not-found" | "ready" | "error";
-const STEP = 1 / 120;
-/** After the last fall, how long until the round's result is reported. */
-const END_DELAY_MS = 1100;
 const noSubscribe = () => () => {};
 
 /** Keyboard on the screen itself, to try it without phones: the first two people in. */
@@ -77,35 +55,11 @@ const KEYS = [
   { up: ["ArrowUp"], down: ["ArrowDown"], left: ["ArrowLeft"], right: ["ArrowRight"], dash: ["l", "L", "Enter"], brace: ["k", "K"] },
 ];
 
-interface Engine {
-  key: string;
-  bodies: Body[];
-  brains: Record<string, BotBrain>;
-  /** Dash presses already used, per player. */
-  dashSeen: Record<string, number>;
-  /** Round time (s) the island has run. */
-  t: number;
-  /** Server time the island got down to one (or none), 0 before. */
-  endAt: number;
-  reported: boolean;
-  /** Waiting: when each fallen talo comes back. */
-  respawn: Record<string, number>;
-}
-
 interface Note {
   id: number;
   text: string;
   color: string;
   at: number;
-}
-
-/** Islands are rebuilt when this changes: a new round (from its countdown on), or a new waiting room. */
-function engineKey(s: EmpujonesState, now: number, current: string | null): string {
-  if (s.status === "waiting") return `w${s.gameNo}`;
-  const key = `p${s.gameNo}r${s.round}`;
-  // During the last round's result it stays on screen.
-  if (current && current.startsWith(`p${s.gameNo}r`) && now < s.startedAt - COUNTDOWN_MS) return current;
-  return key;
 }
 
 export default function EmpujonesScreen({ roomId }: { roomId: string }) {
@@ -188,38 +142,12 @@ export default function EmpujonesScreen({ roomId }: { roomId: string }) {
 
   // The island loop: fixed-step physics, then a draw, every frame.
   const ready = status === "ready" && !!state;
+  // In a room played on the phones, a host phone runs the island: this screen only watches it.
+  const watchOnly = meta?.view === "celular";
   useEffect(() => {
     if (!ready || !canvasRef.current) return;
-    const painter = new IslandPainter(canvasRef.current);
-    let engine: Engine | null = null;
-    let frame = 0;
-    let last = performance.now();
-    let acc = 0;
-    let liveKey = "";
-    let liveAt = 0;
-    let aliveShown = -1;
-    let lastWhoosh = 0;
     let noteId = 0;
     const keyDash: Record<number, boolean> = {};
-
-    const note = (text: string, color: string) => {
-      const n = { id: ++noteId, text, color, at: Date.now() };
-      setFeed((f) => [...f.slice(-3), n]);
-      setTimeout(() => setFeed((f) => f.filter((x) => x.id !== n.id)), 3500);
-    };
-
-    const build = (s: EmpujonesState, key: string): Engine => {
-      const ids = s.status === "waiting" ? playersIn(s, Object.keys(presenceRef.current)) : s.roster;
-      const bodies = spawnBodies(ids);
-      const rand = mulberry32(s.seed + s.round * 101);
-      const brains: Record<string, BotBrain> = {};
-      for (const id of ids) if (isBot(id)) brains[id] = newBrain(s.botLevel, mulberry32(Math.floor(rand() * 1e9)));
-      const dashSeen: Record<string, number> = {};
-      for (const id of ids) dashSeen[id] = padsRef.current[id]?.d ?? 0;
-      painter.reset();
-      return { key, bodies, brains, dashSeen, t: 0, endAt: 0, reported: false, respawn: {} };
-    };
-
     /** Keyboard pads for the first two people, if they're pressing something. */
     const keyInput = (s: EmpujonesState, id: string): PadInput | null => {
       const people = (s.status === "waiting" ? playersIn(s, Object.keys(presenceRef.current)) : s.roster).filter((p) => !isBot(p));
@@ -237,150 +165,23 @@ export default function EmpujonesScreen({ roomId }: { roomId: string }) {
       const n = Math.hypot(x, y) || 1;
       return { x: x / n, y: y / n, dash, brace: has(k.brace) };
     };
-
-    const tick = (ts: number) => {
-      frame = requestAnimationFrame(tick);
-      const dt = Math.min(0.1, (ts - last) / 1000);
-      last = ts;
-      const s = stateRef.current;
-      if (!s) return;
-      const now = serverNow();
-      const key = engineKey(s, now, engine?.key ?? null);
-      if (!engine || engine.key !== key) engine = build(s, key);
-      const e = engine;
-      const waiting = s.status === "waiting";
-
-      // Waiting: talos come and go with the people in the room; the fallen come back.
-      if (waiting) {
-        const ids = playersIn(s, Object.keys(presenceRef.current));
-        e.bodies = e.bodies.filter((b) => ids.includes(b.id));
-        for (const id of ids) {
-          if (e.bodies.some((b) => b.id === id)) continue;
-          const a = Math.random() * Math.PI * 2;
-          e.bodies.push(newBody(id, Math.cos(a) * 3, Math.sin(a) * 3));
-          e.dashSeen[id] = padsRef.current[id]?.d ?? 0;
-        }
-        for (const b of e.bodies) {
-          if (b.out && !e.respawn[b.id]) e.respawn[b.id] = now + 1500;
-          if (b.out && e.respawn[b.id] && now >= e.respawn[b.id]) {
-            const a = Math.random() * Math.PI * 2;
-            Object.assign(b, newBody(b.id, Math.cos(a) * 2, Math.sin(a) * 2));
-            delete e.respawn[b.id];
-          }
-        }
-      }
-
-      const live = s.status === "playing" && e.key === `p${s.gameNo}r${s.round}` && now >= s.startedAt;
-      const moving = waiting || live || (s.status !== "waiting" && e.endAt > 0);
-      const radius = waiting ? ISLAND_R : islandRadius(e.t);
-
-      if (moving) {
-        acc += dt;
-        while (acc >= STEP) {
-          acc -= STEP;
-          const inputs: Record<string, PadInput> = {};
-          for (const b of e.bodies) {
-            if (!onIsland(b)) continue;
-            if (isBot(b.id)) {
-              inputs[b.id] = botInput(b, e.bodies, e.brains[b.id], radius, STEP);
-              continue;
-            }
-            const kb = keyInput(s, b.id);
-            if (kb) {
-              inputs[b.id] = kb;
-              continue;
-            }
-            const w = padsRef.current[b.id];
-            if (!w) continue;
-            // A count that went down is a reloaded phone: catch up without dashing.
-            const d = w.d ?? 0;
-            const dash = d > (e.dashSeen[b.id] ?? 0);
-            if (d !== e.dashSeen[b.id]) e.dashSeen[b.id] = d;
-            inputs[b.id] = { x: w.x ?? 0, y: w.y ?? 0, dash, brace: !!w.b };
-          }
-          const ev = stepWorld(e.bodies, inputs, e.t, STEP, radius);
-          if (live && !e.endAt) e.t += STEP;
-          for (const bump of ev.bumps) {
-            if (bump.dash || bump.power > 4) painter.bump(bump.x, bump.y, bump.dash);
-            if (bump.dash) playSound("capture");
-          }
-          if (ev.dashes.length && performance.now() - lastWhoosh > 150) {
-            lastWhoosh = performance.now();
-            playSound("whoosh");
-          }
-          for (const sp of ev.splashes) {
-            painter.splash(sp.x, sp.y, playerInfo(s, sp.id).color);
-            playSound("bad");
-          }
-          if (!waiting) {
-            for (const id of ev.falls) {
-              const b = e.bodies.find((x) => x.id === id)!;
-              const by = pusherOf(b, e.t);
-              const victim = playerInfo(s, id);
-              note(by ? `${playerInfo(s, by).name} tiró a ${victim.name}` : `${victim.name} se cayó solo`, by ? playerInfo(s, by).color : victim.color);
-            }
-          }
-        }
-      } else {
-        acc = 0;
-      }
-
-      // Down to one (or none) on the island: report it a moment later, once.
-      if (live && !e.reported) {
-        const standing = e.bodies.filter(onIsland);
-        const sinking = e.bodies.some((b) => b.falling > 0 && !b.out);
-        if (standing.length <= 1 && !sinking && !e.endAt) e.endAt = now;
-        if (e.endAt && now - e.endAt >= END_DELAY_MS) {
-          e.reported = true;
-          const winner = e.bodies.filter(onIsland)[0]?.id ?? "";
-          playSound(winner ? "good" : "end");
-          reportRound(roomId, s.gameNo, s.round, winner).catch(console.error);
-        }
-      }
-
-      // What the phones need: who fell, and dash hits (they buzz).
-      if (!waiting) {
-        const out = e.bodies.filter((b) => b.out || b.falling > 0).map((b) => b.id).join(",");
-        const hits: Record<string, number> = {};
-        for (const b of e.bodies) if (b.hits && !isBot(b.id)) hits[b.id] = b.hits;
-        const lk = `${s.gameNo}:${s.round}:${out}:${JSON.stringify(hits)}`;
-        if (lk !== liveKey && performance.now() - liveAt > 120) {
-          liveKey = lk;
-          liveAt = performance.now();
-          writeLive(roomId, { g: s.gameNo, r: s.round, out, hits });
-        }
-        const n = e.bodies.filter(onIsland).length;
-        if (n !== aliveShown) {
-          aliveShown = n;
-          setAlive(n);
-        }
-      }
-
-      const here = presenceRef.current;
-      const drawn: DrawBody[] = e.bodies.map((b) => {
-        const info = playerInfo(s, b.id);
-        return {
-          id: b.id,
-          x: b.x,
-          y: b.y,
-          face: b.face,
-          color: info.color,
-          name: info.name,
-          bracing: b.bracing,
-          dashing: b.dashT > 0,
-          stunned: b.stunT > 0,
-          falling: b.falling,
-          out: b.out,
-          away: !isBot(b.id) && !(b.id in here),
-        };
-      });
-      const warn = live && ((e.t > SHRINK_FROM - 2 && e.t < SHRINK_FROM) || (e.t > SINK_FROM - 2 && e.t < SINK_FROM));
-      painter.draw(drawn, radius, warn, dt);
-    };
-
-    frame = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(frame);
-  }, [ready, roomId]);
+    return runIsland({
+      canvas: canvasRef.current,
+      roomId,
+      role: watchOnly ? "view" : "screen",
+      myId: "",
+      state: () => stateRef.current,
+      presence: () => presenceRef.current,
+      pads: () => padsRef.current,
+      keyInput,
+      onAlive: setAlive,
+      onNote: (text, color) => {
+        const n = { id: ++noteId, text, color, at: Date.now() };
+        setFeed((f) => [...f.slice(-3), n]);
+        setTimeout(() => setFeed((f) => f.filter((x) => x.id !== n.id)), 3500);
+      },
+    });
+  }, [ready, roomId, watchOnly]);
 
   const now = useServerNow(state?.status === "playing", 100);
   const playing = state?.status === "playing";
