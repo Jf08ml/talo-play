@@ -731,7 +731,7 @@ export class ViboraScene {
     let dn = 0;
     for (const d of world.drops) {
       if (dn >= 400) break;
-      const s = pelletRadius(Math.min(d.v, 6)) * 1.7 * (0.6 + 0.4 * d.alpha) * (1 + 0.12 * Math.sin(t / 200 + d.x));
+      const s = pelletRadius(Math.max(2.4, Math.min(d.v, 6))) * 1.7 * (0.6 + 0.4 * d.alpha) * (1 + 0.12 * Math.sin(t / 200 + d.x));
       this.tmp.position.set(d.x, s, d.y);
       this.tmp.rotation.set(0, t / 700 + d.x, 0);
       this.tmp.scale.setScalar(s);

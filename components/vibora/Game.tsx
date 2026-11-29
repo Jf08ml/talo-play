@@ -141,6 +141,8 @@ interface Controls {
 }
 
 const POSE_EVERY_MS = 100;
+/** A turbo sheds its food at most this far behind the head, so it's seen. */
+const SHED_BEHIND = 170;
 const FEED_MS = 3800;
 
 /** A snake rebuilt from its pose (a new bot host takes over the bots). */
@@ -381,7 +383,7 @@ export default function ViboraGame({
     });
     let lastEat = 0;
     /** Mass a paid turbo has burned and not dropped yet, per snake I run. */
-    const burned = new Map<string, { m: number; at: number }>();
+    const burned = new Map<string, { m: number; at: number; side?: number }>();
     /** After a step: a paid turbo drops part of what it burned at the tail, every so often. */
     const boostTrail = (id: string, s: Snake, free: boolean, dt: number, t: number) => {
       if (!s.boosting || free) return;
@@ -389,13 +391,23 @@ export default function ViboraGame({
       burned.set(id, b);
       b.m += BOOST_COST * dt;
       if (t - b.at < BOOST_DROP_EVERY_MS || b.m < 1) return;
-      const n = s.trail.length;
-      const x = n >= 2 ? s.trail[n - 2] : s.x;
-      const y = n >= 2 ? s.trail[n - 1] : s.y;
+      // Out of the body at most SHED_BEHIND behind the head (the tail of a short
+      // snake; on a long one the tail is off screen), to one side and the other.
+      let i = 0;
+      while (i + 3 < s.trail.length && (i / 2 + 1) * SEG < SHED_BEHIND) i += 2;
+      const px = s.trail[i] ?? s.x;
+      const py = s.trail[i + 1] ?? s.y;
+      const qx = s.trail[i + 2] ?? px - Math.cos(s.a);
+      const qy = s.trail[i + 3] ?? py - Math.sin(s.a);
+      const along = Math.atan2(py - qy, px - qx);
+      b.side = -(b.side ?? 1);
+      const off = radiusOf(s.mass) + 8;
+      const x = px + Math.cos(along + Math.PI / 2) * off * b.side;
+      const y = py + Math.sin(along + Math.PI / 2) * off * b.side;
       const v = Math.round(b.m * BOOST_DROP_SHARE * 10) / 10;
       b.m = 0;
       b.at = t;
-      dropRemains(roomId, [{ x: x + (Math.random() - 0.5) * 10, y: y + (Math.random() - 0.5) * 10, v }], colorFor(id, snakeInfo(stateRef.current, id).color), BOOST_DROP_LIFE_MS);
+      dropRemains(roomId, [{ x, y, v }], colorFor(id, snakeInfo(stateRef.current, id).color), BOOST_DROP_LIFE_MS);
     };
     /** With friends: when my snake (or a bot I run) comes back after crashing (local ms). */
     let backAt = 0;
@@ -1159,6 +1171,13 @@ export default function ViboraGame({
 
     const lengthGuess = (v: View) => v.mass * 5 + 120;
 
+    // Development only: `__vibora.grow(n)` adds length to my snake, `__vibora.drops()` counts the remains (for testing).
+    if (process.env.NODE_ENV !== "production") {
+      (window as unknown as { __vibora?: unknown }).__vibora = {
+        grow: (n = 50) => me && (me.mass += n),
+        drops: () => Object.values(drops).map((d) => ({ v: d.v, l: d.l, age: Math.round(serverNow() - d.at) })),
+      };
+    }
     raf = requestAnimationFrame(frame);
     return () => {
       stopped = true;

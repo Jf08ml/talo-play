@@ -267,7 +267,8 @@ export class Painter {
   }
 
   drop(x: number, y: number, v: number, color: string, alpha: number, t: number) {
-    const size = pelletRadius(Math.min(v, 6)) * 5.5 * (1 + 0.15 * Math.sin(t / 200 + x));
+    // Never tinier than a small pellet, so a turbo's trail is seen.
+    const size = pelletRadius(Math.max(2.4, Math.min(v, 6))) * 5.5 * (1 + 0.15 * Math.sin(t / 200 + x));
     this.ctx.globalAlpha = alpha;
     this.ctx.drawImage(this.sprite(color, "drop"), x - size / 2, y - size / 2, size, size);
     this.ctx.globalAlpha = 1;
