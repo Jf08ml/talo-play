@@ -25,7 +25,6 @@ export const CANDIDATES: Candidate[] = [
   { id: "escoba", title: "Escoba de 15", text: "El clásico de cartas: levantar sumando 15." },
   { id: "burako", title: "Burako", text: "Escaleras y piernas con fichas, en parejas." },
   { id: "poker", title: "Póker", text: "Texas hold'em con fichas de mentira." },
-  { id: "bingo", title: "Bingo", text: "Cartones en cada celular y alguien que canta." },
   { id: "palabras", title: "Palabras cruzadas", text: "Armar palabras en un tablero con letras al azar." },
   { id: "sudoku", title: "Sudoku en equipo", text: "Uno compartido, o una carrera a ver quién termina." },
   { id: "hockey", title: "Hockey de mesa", text: "Uno contra uno, rápido, con el dedo." },
