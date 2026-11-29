@@ -74,7 +74,7 @@ export default function GameLobby({ game, children }: { game: GameId; children: 
             <p className="max-w-xl text-[17px] font-medium leading-[1.4] sm:text-[22px]">{info.tagline}</p>
             <div className="flex flex-wrap gap-x-5 gap-y-1 text-[15px] font-bold">
               <span className="inline-flex items-center gap-1.5">
-                <Users className="h-4 w-4" strokeWidth={2.4} /> {playersLabel(info)} jugadores
+                <Users className="h-4 w-4" strokeWidth={2.4} /> {playersLabel(info)} {info.maxPlayers === 1 ? "jugador" : "jugadores"}
               </span>
               <span className="inline-flex items-center gap-1.5">
                 <Clock className="h-4 w-4" strokeWidth={2.4} /> {info.duration}

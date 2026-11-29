@@ -6,7 +6,7 @@
  * Every room stores its game in `rooms/{id}/meta/game`; room codes are
  * global, so one code is enough to find any game's room (`lib/roomLookup.ts`).
  */
-export type GameId = "rompecabezas" | "memotest" | "tutti" | "dibujo" | "codigo" | "deslizante" | "cuatro" | "palabra" | "trivia" | "impostor" | "naval" | "probable" | "conoces" | "generala" | "emojis" | "verdades" | "damas" | "cajas" | "reto" | "mimica" | "ahorcado" | "sopa" | "carreras" | "carreras3d" | "arena" | "yonunca" | "onda" | "telefono" | "ludo" | "lobo" | "ajedrez" | "chinchon" | "truco" | "fuego" | "otelo" | "backgammon" | "oca" | "domino" | "pasteleria" | "vibora" | "triqui" | "ladrillazo" | "puentes" | "tronco" | "minigolf" | "empujones" | "golpe" | "gravedad" | "quiensoy";
+export type GameId = "rompecabezas" | "memotest" | "tutti" | "dibujo" | "codigo" | "deslizante" | "cuatro" | "palabra" | "trivia" | "impostor" | "naval" | "probable" | "conoces" | "generala" | "emojis" | "verdades" | "damas" | "cajas" | "reto" | "mimica" | "ahorcado" | "sopa" | "carreras" | "carreras3d" | "arena" | "yonunca" | "onda" | "telefono" | "ludo" | "lobo" | "ajedrez" | "chinchon" | "truco" | "fuego" | "otelo" | "backgammon" | "oca" | "domino" | "pasteleria" | "vibora" | "triqui" | "ladrillazo" | "puentes" | "tronco" | "minigolf" | "empujones" | "golpe" | "gravedad" | "quiensoy" | "bingo";
 
 /** Who you're playing with: the first question the home page asks. */
 export type PlayContext = "pareja" | "amigos" | "grupo" | "solo";
@@ -432,6 +432,22 @@ export const GAMES: Record<GameId, GameInfo> = {
       "Pégate a un rival y toca «Robar» para sacarle diamantes. Cuando se acaba el tiempo, gana el que (o el equipo que) puso más a salvo.",
     ],
   },
+  bingo: {
+    id: "bingo",
+    title: "Bingo Talo",
+    path: "bingo",
+    addedAt: "2026-11-28",
+    tagline: "El bingo de siempre con talos: un locutor que canta las bolas con humor, patrones para elegir y bots con personalidad. Partidas de pocos minutos, gratis y solo por diversión.",
+    minPlayers: 1,
+    maxPlayers: 1,
+    duration: "2–4 min",
+    contexts: ["solo"],
+    howTo: [
+      "Elige la variante (clásico de 75 bolas o Exprés), el patrón y la velocidad, y entra a la mesa con los bots.",
+      "El locutor canta una bola cada pocos segundos: si está en tu cartón, tócala para marcarla.",
+      "Cuando completes el patrón, aprieta «¡BINGO!». Si te falta una, esperas 2 segundos y sigues jugando.",
+    ],
+  },
   gravedad: {
     id: "gravedad",
     title: "Gravedad Loca",
@@ -786,7 +802,7 @@ export const GAMES: Record<GameId, GameInfo> = {
 };
 
 /** Home page order: quickest to start first. */
-export const GAME_ORDER: GameId[] = ["memotest", "impostor", "quiensoy", "probable", "yonunca", "onda", "telefono", "reto", "emojis", "trivia", "conoces", "verdades", "mimica", "lobo", "vibora", "ladrillazo", "minigolf", "tronco", "empujones", "golpe", "gravedad", "arena", "fuego", "carreras3d", "carreras", "palabra", "sopa", "ahorcado", "cuatro", "triqui", "cajas", "naval", "damas", "ajedrez", "generala", "pasteleria", "chinchon", "truco", "ludo", "domino", "backgammon", "otelo", "oca", "tutti", "dibujo", "codigo", "deslizante", "puentes", "rompecabezas"];
+export const GAME_ORDER: GameId[] = ["memotest", "impostor", "quiensoy", "probable", "yonunca", "onda", "telefono", "reto", "emojis", "trivia", "conoces", "verdades", "mimica", "lobo", "vibora", "ladrillazo", "minigolf", "tronco", "empujones", "golpe", "gravedad", "arena", "fuego", "carreras3d", "carreras", "palabra", "sopa", "ahorcado", "cuatro", "triqui", "cajas", "naval", "damas", "ajedrez", "generala", "bingo", "pasteleria", "chinchon", "truco", "ludo", "domino", "backgammon", "otelo", "oca", "tutti", "dibujo", "codigo", "deslizante", "puentes", "rompecabezas"];
 
 /** The home's shelves: every game in exactly one, in the order listed. */
 export type GameCategory = "previa" | "palabras" | "mesa" | "cartas" | "accion" | "puzzles";
@@ -796,7 +812,7 @@ export const CATEGORIES: { id: GameCategory; label: string; hint: string; games:
   { id: "palabras", label: "Preguntas y palabras", hint: "Para los que saben de todo", games: ["trivia", "emojis", "palabra", "sopa", "ahorcado", "tutti", "dibujo", "codigo"] },
   { id: "accion", label: "Acción y 3D", hint: "Carreras, combates y más", games: ["vibora", "ladrillazo", "minigolf", "tronco", "empujones", "golpe", "gravedad", "fuego", "arena", "carreras3d", "carreras", "pasteleria"] },
   { id: "mesa", label: "Juegos de mesa", hint: "Los clásicos de siempre, uno contra uno o en familia", games: ["cuatro", "triqui", "cajas", "naval", "damas", "ajedrez", "ludo", "backgammon", "otelo", "oca"] },
-  { id: "cartas", label: "Cartas y dados", hint: "Para jugar de sobremesa", games: ["truco", "chinchon", "generala", "domino"] },
+  { id: "cartas", label: "Cartas y dados", hint: "Para jugar de sobremesa", games: ["truco", "chinchon", "generala", "bingo", "domino"] },
   { id: "puzzles", label: "Puzzles y memoria", hint: "Tranquilos, en equipo o a contrarreloj", games: ["memotest", "puentes", "rompecabezas", "deslizante"] },
 ];
 

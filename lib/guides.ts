@@ -1444,6 +1444,48 @@ export const GUIDES: Record<GameId, Guide> = {
       "La música, el volumen y la calidad gráfica se cambian en la pausa.",
     ],
   },
+  bingo: {
+    goal: "Completar el patrón de tu cartón con los números que canta el locutor, y cantar «¡BINGO!» antes que los demás.",
+    sections: [
+      {
+        title: "1. El cartón",
+        text: [
+          "En el clásico de 75 bolas tu cartón tiene 5×5 casillas: la columna B lleva del 1 al 15, la I del 16 al 30, la N del 31 al 45, la G del 46 al 60 y la O del 61 al 75. El centro es la casilla libre Talo: ya viene marcada.",
+          "Exprés es una regla propia de Talo: cartón de 3×3 con 30 bolas (1–10, 11–20 y 21–30) y gana el cartón lleno. Dura menos de 90 segundos.",
+        ],
+      },
+      {
+        title: "2. El patrón",
+        text: [
+          "Antes de empezar ves qué hay que completar: una línea (fila, columna o diagonal), las 4 esquinas, una X, una T, el marco, el cartón lleno o la silueta Talo (un talo con los dos ojos sin marcar).",
+        ],
+      },
+      {
+        title: "3. Marcar",
+        text: [
+          "El locutor saca una bola cada pocos segundos. Si el número está en tu cartón, tócalo (o muévete con las flechas y aprieta Espacio). Si te equivocas, tócalo otra vez para desmarcarlo.",
+          "Solo se pueden marcar números que ya salieron. Si prefieres, activa el marcado automático: tus números se marcan solos y tú solo cantas BINGO.",
+        ],
+      },
+      {
+        title: "4. ¡BINGO!",
+        text: [
+          "Cuando completes el patrón, aprieta «¡BINGO!» (o la tecla B). Se revisa tu cartón casilla por casilla.",
+          "Si te faltaba una, nadie te elimina: esperas 2 segundos y sigues. Si dos o más cantan bien antes de la siguiente bola, comparten el primer puesto y se reparten los puntos.",
+          "Los puntos son solo para la tabla: 100 entre los que cantan bien, y 5 por cada número que marcaste.",
+        ],
+      },
+      {
+        title: "5. Desafío del Día",
+        text: ["Todos juegan el mismo cartón con las mismas bolas, sin bots. Gana quien canta BINGO en menos bolas; un BINGO falso suma una bola. Un intento por día."],
+      },
+    ],
+    tips: [
+      "Mira el mini-mapa del patrón: te dice qué casillas importan.",
+      "Cuando un talo de la mesa dice «¡A 1!», le falta un solo número: ¡atento!",
+      "El Teatrero a veces canta BINGO antes de tiempo. No te dejes llevar por los nervios.",
+    ],
+  },
   domino: {
     goal: "Quedarte sin fichas antes que los demás y sumar los puntos que les quedan.",
     sections: [

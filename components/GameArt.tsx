@@ -547,6 +547,23 @@ const SCENES: Record<GameId, ReactNode> = {
       </Card>
     </>
   ),
+  bingo: (
+    <>
+      <rect x={14} y={30} width={62} height={72} rx={10} fill={W} />
+      {[0, 1, 2].map((r) =>
+        [0, 1, 2].map((c) => (
+          <rect key={`${r}${c}`} x={22 + c * 17} y={44 + r * 17} width={13} height={13} rx={4} fill={(r + c) % 2 === 0 ? PINK : INK} opacity={(r + c) % 2 === 0 ? 1 : 0.12} />
+        ))
+      )}
+      <rect x={14} y={30} width={62} height={10} rx={5} fill={INK} />
+      <circle cx={88} cy={40} r={20} fill={Y} />
+      <circle cx={88} cy={40} r={12} fill={W} />
+      <text x={88} y={45} textAnchor="middle" fontSize={14} fontWeight={900} fill={INK}>
+        38
+      </text>
+      <T x={70} y={74} w={36} h={34} r={[18, 18, 8, 8]} c={OR} look={[-0.6, -0.8]} />
+    </>
+  ),
   domino: (
     <>
       <g transform="rotate(-14 60 64)">

@@ -1,5 +1,6 @@
 import {
   ArrowDownUp,
+  LayoutGrid,
   Waves,
   Gem,
   Brain,
@@ -73,6 +74,7 @@ const GAME_ICONS: Record<GameId, LucideIcon> = {
   probable: Vote,
   conoces: HeartHandshake,
   generala: Dices,
+  bingo: LayoutGrid,
   emojis: Laugh,
   verdades: Drama,
   damas: Crown,

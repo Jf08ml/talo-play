@@ -43,7 +43,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ game: s
             {info.tagline.length > 120 ? `${info.tagline.slice(0, 117)}…` : info.tagline}
           </div>
           <div style={{ marginTop: "auto", display: "flex", gap: 14, fontSize: 26, fontWeight: 800 }}>
-            <span style={{ background: ink, color, padding: "8px 18px", borderRadius: 999 }}>{playersLabel(info)} jugadores</span>
+            <span style={{ background: ink, color, padding: "8px 18px", borderRadius: 999 }}>{playersLabel(info)} {info.maxPlayers === 1 ? "jugador" : "jugadores"}</span>
             <span style={{ background: ink, color, padding: "8px 18px", borderRadius: 999 }}>Gratis · sin registrarse</span>
           </div>
         </div>
