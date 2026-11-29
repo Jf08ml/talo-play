@@ -8,19 +8,17 @@ import { readName } from "@/hooks/useClientIdentity";
 import { useAccount } from "./AccountProvider";
 import { TaloMark } from "./TaloLogo";
 
-/** When the home's row was closed (ms); it comes back after `CLOSED_DAYS`. */
+/** The home's row was closed in this session (sessionStorage): it comes back on the next visit. */
 const CLOSED_KEY = "talo.app.cerrado";
-const CLOSED_DAYS = 30;
 
 /**
  * The home's row only shows to someone who already played (has a name or
- * entered a room, `talo.jugada.*`) and didn't close it in the last month:
+ * entered a room, `talo.jugada.*`) and didn't close it in this session:
  * asking a first visit to install is too soon.
  */
 function rowWanted(): boolean {
   try {
-    const closed = Number(localStorage.getItem(CLOSED_KEY));
-    if (closed && Date.now() - closed < CLOSED_DAYS * 86_400_000) return false;
+    if (sessionStorage.getItem(CLOSED_KEY)) return false;
     if (readName()) return true;
     for (let i = 0; i < localStorage.length; i++) if (localStorage.key(i)?.startsWith("talo.jugada.")) return true;
   } catch {}
@@ -49,7 +47,7 @@ export default function InstallButton({ card = false, className = "" }: { card?:
 
   const close = () => {
     try {
-      localStorage.setItem(CLOSED_KEY, String(Date.now()));
+      sessionStorage.setItem(CLOSED_KEY, "1");
     } catch {}
     trackEvent("install_app", { step: "closed" });
     setWanted(false);
