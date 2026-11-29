@@ -53,6 +53,20 @@ export function foodCount(snakes: number): number {
   return 70 + 26 * Math.max(4, snakes);
 }
 
+/**
+ * Pellets per map unit²: a bit richer than the old fixed maps had with 10
+ * snakes. The field is seeded at this density over its whole radius, so the
+ * part inside the edge always has the same amount of food per space.
+ */
+const FOOD_DENSITY = (1.3 * foodCount(10)) / (Math.PI * arenaRadius(10) ** 2);
+/** Power-ups per map unit²: about 8 on a 10-snake map. */
+const POWER_DENSITY = 8 / (Math.PI * arenaRadius(10) ** 2);
+
+/** Pellets for a pellet field of this radius. */
+export function fieldPellets(fieldRadius: number): number {
+  return Math.round(FOOD_DENSITY * Math.PI * fieldRadius ** 2);
+}
+
 // ---- Snakes ----------------------------------------------------------------
 
 export interface Snake {
@@ -239,8 +253,8 @@ export interface Power {
 }
 
 /** Power-ups on a map of this size. */
-export function powerCount(radius: number): number {
-  return Math.max(4, Math.round(radius / 260));
+export function powerCount(fieldRadius: number): number {
+  return Math.max(4, Math.round(POWER_DENSITY * Math.PI * fieldRadius ** 2));
 }
 
 /** Power-up `i` in its `gen`-th life: same on every client. */

@@ -4,7 +4,7 @@ import { generateRoomCode, PLAYER_COLORS } from "./ids";
 import { makeSeed, seededShuffle } from "./random";
 import { serverNow } from "./serverTime";
 import { transactState } from "./transact";
-import { BOT_NAMES, NET_SEG, SEG, arenaRadius, bodyOf, foodCount, type Snake } from "./viboraSim";
+import { BOT_NAMES, NET_SEG, SEG, arenaRadius, bodyOf, fieldPellets, foodCount, type Snake } from "./viboraSim";
 import { botLook, type SnakeLook } from "./viboraProgress";
 
 /**
@@ -204,16 +204,19 @@ export function resizeArena(roomId: string, snakes: number) {
   });
 }
 
-/**
- * A public world laid out before maps could grow: give it the big pellet
- * field (its pellets move once).
- */
+/** A public world laid out before (a smaller field, or less food): bring it up to date. */
 export function upgradeWorld(roomId: string) {
   const maxRadius = arenaRadius(MAX_SNAKES);
   return mutate(roomId, (s) =>
-    s.online && s.maxRadius < maxRadius ? { ...s, maxRadius, pellets: foodCount(MAX_SNAKES), radiusFrom: s.radius, radiusAt: 0 } : null
+    s.online && (s.maxRadius < maxRadius || s.pellets < fieldPellets(maxRadius))
+      ? { ...s, maxRadius, pellets: fieldPellets(maxRadius), radiusFrom: s.maxRadius < maxRadius ? s.radius : s.radiusFrom }
+      : null
   );
 }
+
+/** Whether a world needs `upgradeWorld`. */
+export const worldOutdated = (s: Pick<ViboraState, "online" | "maxRadius" | "pellets">) =>
+  s.online && (s.maxRadius < arenaRadius(MAX_SNAKES) || s.pellets < fieldPellets(arenaRadius(MAX_SNAKES)));
 
 /** A snake's team in an `equipos` match (someone who came in later gets one from their id). */
 export function teamOf(state: Pick<ViboraState, "teams">, id: string): Team {
@@ -322,7 +325,7 @@ function newMatch(s: ViboraState, meta: ViboraSettings, connected: string[], gam
     radiusAt: 0,
     // Room for everyone who might come in later (the map grows when they do).
     maxRadius: arenaRadius(Math.max(total + 6, 12)),
-    pellets: foodCount(Math.max(total + 6, 12)),
+    pellets: fieldPellets(arenaRadius(Math.max(total + 6, 12))),
     bots,
     final: {},
     mode: meta.mode,
@@ -452,7 +455,7 @@ async function ensureWorld(roomId: string) {
           radiusFrom: arenaRadius(ONLINE_CROWD[0]),
           radiusAt: 0,
           maxRadius: arenaRadius(MAX_SNAKES),
-          pellets: foodCount(MAX_SNAKES),
+          pellets: fieldPellets(arenaRadius(MAX_SNAKES)),
         }
   );
 }

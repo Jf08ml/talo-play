@@ -21,7 +21,7 @@ import {
   arenaRadiusAt,
   resizeArena,
   upgradeWorld,
-  MAX_SNAKES,
+  worldOutdated,
   removeOnlineBot,
   submitBest,
   subscribeTop,
@@ -46,7 +46,6 @@ import {
 import {
   BOOST_COST,
   BOOST_MIN,
-  arenaRadius,
   BOOST_SPEED,
   RESPAWN_MS,
   MAGNET_REACH,
@@ -701,7 +700,7 @@ export default function ViboraGame({
         }
         for (const id of [...bots.keys()]) if (!st.bots[id]) bots.delete(id);
         // The arena follows how many snakes there are (people here + bots).
-        if (st.online && !upgraded && st.maxRadius < arenaRadius(MAX_SNAKES)) {
+        if (!upgraded && worldOutdated(st)) {
           upgraded = true;
           upgradeWorld(roomId).catch(console.error);
         }
