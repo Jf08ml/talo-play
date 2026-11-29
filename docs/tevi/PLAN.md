@@ -50,6 +50,8 @@ El plan dejaba esto fuera del MVP, para medirlo de a una cosa. Se pidió todo ju
 - **Contagio**: los encontrados se levantan a los 2,5 s y salen a buscar, con sus propias capturas y sus puntos. No tienen sonar. El ranking pasa a ser por puntos. En las mesas públicas, una de cada cuatro rondas es de contagio.
 - **Cosméticos** (`lib/teviProgress.ts`): experiencia por ronda, niveles con la curva de la Arena, tres misiones por día, 10 sombreros y 6 formas de huella que se desbloquean por nivel. Son solo apariencia: las huellas de todos son del mismo color oscuro y solo cambia el dibujo. Se guarda en `tevi.progreso` y, con cuenta, en `teviProgress/{uid}`; la regla nueva está en `database.rules.json` y hay que desplegarla con `firebase deploy --only database`.
 
+- **Persecuciones**: al salir de un escondite hay un pique (`DASH_MS` a `DASH_MULT`, se recarga en `DASH_COOLDOWN_MS`). Si el buscador te ve al aire libre aparece «¡Te vio!» y suena un latido (`setChase`); el buscador recibe «¡Ahí hay uno!». Si te tuvo a la vista `ESCAPE_SEEN_MS` y te pierde `ESCAPE_LOST_MS`, sumas «¡Escapaste!» (+2, hasta dos por ronda, `addEscape`). Portazo: si te metes en un escondite habiendo sido visto hace menos de `SLAM_RECENT_MS`, ese escondite y los dos más cercanos se sacuden a la vez (`slamAround`, `loud`), así el buscador duda.
+
 Sigue sin hacerse el «cascabel», que era una variante a probar en la Fase 0.
 
 ## Lo que dice la simulación (antes de medir con personas)

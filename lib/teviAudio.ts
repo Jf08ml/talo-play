@@ -104,3 +104,57 @@ export function rustle(volume = 1) {
   src.connect(hp).connect(g).connect(c.destination);
   src.start(t);
 }
+
+let chaseTimer = 0;
+let chaseBeat = 0;
+
+/** A low heartbeat thump (two beats, like a real heart). */
+function thump(c: AudioContext, at: number, f: number, gain: number) {
+  const o = c.createOscillator();
+  const g = c.createGain();
+  o.type = "sine";
+  o.frequency.setValueAtTime(f, at);
+  o.frequency.exponentialRampToValueAtTime(f * 0.55, at + 0.18);
+  g.gain.setValueAtTime(0.0001, at);
+  g.gain.exponentialRampToValueAtTime(gain, at + 0.015);
+  g.gain.exponentialRampToValueAtTime(0.0001, at + 0.22);
+  o.connect(g).connect(c.destination);
+  o.start(at);
+  o.stop(at + 0.25);
+}
+
+/**
+ * The chase: a heartbeat that speeds up while it lasts (the hider being
+ * seen, or the seeker with someone in sight). Call with false to stop.
+ */
+export function setChase(on: boolean) {
+  if (!on) {
+    if (chaseTimer) window.clearTimeout(chaseTimer);
+    chaseTimer = 0;
+    chaseBeat = 0;
+    return;
+  }
+  if (chaseTimer) return;
+  const beat = () => {
+    const c = audio();
+    if (c) {
+      const t = c.currentTime;
+      thump(c, t, 70, 0.32);
+      thump(c, t + 0.16, 58, 0.22);
+      // A tense high tick over it.
+      const o = c.createOscillator();
+      const g = c.createGain();
+      o.type = "triangle";
+      o.frequency.setValueAtTime(chaseBeat % 2 ? 660 : 880, t);
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(0.04, t + 0.01);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.12);
+      o.connect(g).connect(c.destination);
+      o.start(t);
+      o.stop(t + 0.14);
+    }
+    chaseBeat++;
+    chaseTimer = window.setTimeout(beat, Math.max(380, 640 - chaseBeat * 18));
+  };
+  beat();
+}

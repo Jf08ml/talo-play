@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, type MutableRefObject } from "react";
 import {
   EMOTES,
   activeOf,
+  addEscape,
   addNear,
   capture,
   cast,
@@ -24,6 +25,7 @@ import {
   sendHostPoses,
   setAuto,
   shakeSpot,
+  slamAround,
   spendDecoy,
   subscribeBoxes,
   subscribeFx,
@@ -39,6 +41,11 @@ import {
   CONFUSE_MS,
   DECOY_CONFUSE_MS,
   DECOY_REACH,
+  ESCAPE_LOST_MS,
+  ESCAPE_SEEN_MS,
+  SEEN_ALERT_MS,
+  SLAM_MS,
+  SLAM_RECENT_MS,
   GONE_MS,
   HIDER_SPEED,
   HOLD_NEED_MS,
@@ -74,6 +81,8 @@ import {
   seekerObservation,
   seekerPace,
   sightOf,
+  slamSpots,
+  startDash,
   sonarHint,
   startSpot,
   stepMover,
@@ -93,7 +102,7 @@ import { knownLook } from "@/lib/teviProgress";
 import type { BoxDraw, FrameView, PrintDraw, TaloDraw, TaloMood } from "@/lib/teviView";
 import { serverNow } from "@/lib/serverTime";
 import { playSound } from "@/lib/sfx";
-import { lidPop, murmur, rustle as rustleSound, sonarPing } from "@/lib/teviAudio";
+import { lidPop, murmur, rustle as rustleSound, setChase, sonarPing } from "@/lib/teviAudio";
 import type { PresenceMap } from "@/lib/presence";
 import { useCountdownTicks } from "@/hooks/useSound";
 import { useWakeLock } from "@/components/carreras/Controller";
@@ -131,6 +140,11 @@ interface Actor {
   holdWin: number;
   held: number;
   holdDone: boolean;
+  /** Chases: since when the seeker sees this hider now (0 = it doesn't), the last time it did, and whether an escape is on the line. */
+  seenSince: number;
+  lastSeenAt: number;
+  escapeArmed: boolean;
+  lastAlert: number;
 }
 
 const POSE_EVERY_MS = 100;
@@ -386,7 +400,7 @@ export default function TeviGame({
         m = newMover(x, y, seeker ? Math.PI / 2 : Math.atan2(y - map.start.y, x - map.start.x));
       }
       const c = controlsRef.current;
-      return { id, m, seeker, brain, busy: false, lastNear: 0, sonarAt: -SONAR_COOLDOWN_MS, sonar: null, decoyUsed: !!st.decoys[id], primarySeen: c.primary, secondarySeen: c.secondary, holdWin: 0, held: 0, holdDone: false };
+      return { id, m, seeker, brain, busy: false, lastNear: 0, sonarAt: -SONAR_COOLDOWN_MS, sonar: null, decoyUsed: !!st.decoys[id], primarySeen: c.primary, secondarySeen: c.secondary, holdWin: 0, held: 0, holdDone: false, seenSince: 0, lastSeenAt: -1e9, escapeArmed: false, lastAlert: -1e9 };
     };
 
     const poseFlags = (a: Actor, now: number) => {
@@ -428,6 +442,12 @@ export default function TeviGame({
               navigator.vibrate?.(40);
               if (ci === special) say("¡Escondite especial! Si sobrevives, +4. Cuando diga «¡Aguanta!», mantén apretado el botón.", "good");
             }
+            // The slam: diving in while being chased shakes the spots around too, so the seeker can't tell which.
+            const now = serverNow();
+            if (now - a.lastSeenAt < SLAM_RECENT_MS && phaseAt(tl, now) === "seek") {
+              slamAround(roomId, gameNo, slamSpots(map, active, ci), now + SLAM_MS).catch(console.error);
+              if (a.id === myId) say("¡Portazo! Los escondites de al lado también se sacuden", "good");
+            }
           } else {
             if (a.brain?.kind === "hider") containerTaken(a.brain, ci);
             if (a.id === myId) {
@@ -448,7 +468,8 @@ export default function TeviGame({
           a.m.inBox = -1;
           [a.m.x, a.m.y] = spot;
           a.m.leftAt = serverNow();
-          if (a.id === myId) playSound("place");
+          const dashed = startDash(a.m, a.m.leftAt);
+          if (a.id === myId) playSound(dashed ? "whoosh" : "place");
         })
         .catch(console.error)
         .finally(() => (a.busy = false));
@@ -563,6 +584,9 @@ export default function TeviGame({
     let prevBitten: Record<string, number> = { ...s0.bitten };
     let prevPhase = "";
     let confettiShown = false;
+    /** The last time I was in a chase (seen as a hider, or seeing someone as the seeker). */
+    let chaseAt = -1e9;
+    let chasing = false;
 
     const fit = () => {
       const w = canvas.clientWidth;
@@ -758,6 +782,12 @@ export default function TeviGame({
             st.huellas ? prints : []
           );
           for (const ci of obs.rustling) rustleSeen.set(ci, now);
+          if (mine && obs.visible.length) {
+            chaseAt = now;
+            if (now - a.lastAlert > SEEN_ALERT_MS && a.lastSeenAt < now - 1500) say("¡Ahí hay uno! ¡Atrápalo!", "good");
+            if (now - a.lastAlert > SEEN_ALERT_MS) a.lastAlert = now;
+            a.lastSeenAt = now;
+          }
           let open = -1;
           let tag = "";
           let sonar = false;
@@ -855,6 +885,33 @@ export default function TeviGame({
             }
           }
         }
+        // Chases: the seeker sees me in the open → «¡Te vio!»; lose it for a while → «¡Escapaste!».
+        if (phase === "seek" && seekerPos) {
+          const seenNow = a.m.inBox < 0 && sees(map, seekerPos.x, seekerPos.y, a.m.x, a.m.y, VIEW_R);
+          if (seenNow) {
+            if (!a.seenSince) {
+              a.seenSince = now;
+              if (mine && now - a.lastAlert > SEEN_ALERT_MS) {
+                a.lastAlert = now;
+                say("¡Te vio! ¡Corre!", "bad");
+                navigator.vibrate?.([60, 40, 60]);
+              }
+            }
+            a.lastSeenAt = now;
+            if (now - a.seenSince >= ESCAPE_SEEN_MS) a.escapeArmed = true;
+            if (mine) chaseAt = now;
+          } else {
+            a.seenSince = 0;
+            if (a.escapeArmed && now - a.lastSeenAt >= ESCAPE_LOST_MS && (st.escapes[a.id] ?? 0) < POINTS.escapeMax) {
+              a.escapeArmed = false;
+              addEscape(roomId, gameNo, a.id).catch(console.error);
+              if (mine) {
+                say(`¡Escapaste! +${POINTS.escape}`, "good");
+                playSound("win");
+              }
+            }
+          }
+        }
         // «¡Casi me encuentra!»: the seeker right by me while I stay unseen.
         if (phase === "seek" && seekerPos && now - a.lastNear > NEAR_COOLDOWN_MS && (st.near[a.id] ?? 0) < POINTS.nearMax) {
           const d = Math.hypot(seekerPos.x - a.m.x, seekerPos.y - a.m.y);
@@ -868,6 +925,13 @@ export default function TeviGame({
             }
           }
         }
+      }
+
+      // The chase music: on while it lasts, off a moment after.
+      const chaseNow = running && phase === "seek" && now - chaseAt < 1200;
+      if (chaseNow !== chasing) {
+        chasing = chaseNow;
+        setChase(chaseNow);
       }
 
       // ---- Publish ----
@@ -1086,6 +1150,8 @@ export default function TeviGame({
           if (caughtN) lines.push(`Encontrados: ${caughtN} de ${st.hiders.length}`);
           const starBest = Object.entries(st.stars).sort((p, q) => q[1] - p[1])[0];
           if (starBest) lines.push(`Más estrellitas: ${starBest[0] === myId ? "tú" : displayName(st, starBest[0])} (${starBest[1]})`);
+          const runner = Object.entries(st.escapes).sort((p, q) => q[1] - p[1])[0];
+          if (runner) lines.push(`Se escapó: ${runner[0] === myId ? "tú" : displayName(st, runner[0])}${runner[1] > 1 ? ` ×${runner[1]}` : ""}`);
           for (const [id, n] of Object.entries(st.bitten)) lines.push(`Señuelo mordido: ${id === myId ? "el tuyo" : displayName(st, id)}${n > 1 ? ` ×${n}` : ""}`);
         }
         const mineWin = st.winner === "seeker" ? st.seeker === myId : st.hiders.includes(myId) && !st.caught[myId];
@@ -1144,6 +1210,7 @@ export default function TeviGame({
       unsubFx();
       myPose.close();
       scene3d?.dispose();
+      setChase(false);
       emoteRef.current = () => {};
     };
   }, [roomId, gameNo, myId, view, shadows]);

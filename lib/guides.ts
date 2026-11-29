@@ -763,6 +763,14 @@ export const GUIDES: Record<GameId, Guide> = {
         ],
       },
       {
+        title: "Persecuciones",
+        text: [
+          "Si el buscador se acerca a tu escondite, puedes salir corriendo a buscar otro. Al salir tienes un pique: un segundo más rápido que el buscador (se recarga en 8 segundos). Después él corre un poco más que tú, así que corta camino por detrás de paredes y estanterías.",
+          "Cuando el buscador te ve al aire libre, tu pantalla avisa «¡Te vio! ¡Corre!» y suena un latido que se acelera. Si te tuvo a la vista y te pierde por 3 segundos sin atraparte, sumas «¡Escapaste!» (+2, hasta dos veces por ronda).",
+          "Portazo: si te metes en un escondite mientras te venía viendo, ese escondite y los dos más cercanos se sacuden a la vez. El buscador sabe que estás en uno de ellos, pero no en cuál.",
+        ],
+      },
+      {
         title: "Huellas y estrellitas",
         text: [
           "Huellas: al caminar dejas pisadas que duran unos segundos. El buscador puede seguirlas hasta tu escondite: conviene esconderse temprano o caminar por donde no mira.",
@@ -802,7 +810,7 @@ export const GUIDES: Record<GameId, Guide> = {
       {
         title: "Puntos, salas y tu talo",
         text: [
-          "Escondidos: sobrevivir suma 3, el escondite especial 4 más, cada «¡Casi me encuentra!» 1 (hasta 3), cada estrellita 1 y cada señuelo mordido 2. Buscador: cada uno que encuentras suma 2, y encontrarlos a todos 3 más.",
+          "Escondidos: sobrevivir suma 3, el escondite especial 4 más, cada «¡Casi me encuentra!» 1 (hasta 3), cada estrellita 1, cada escape 2 y cada señuelo mordido 2. Buscador: cada uno que encuentras suma 2, y encontrarlos a todos 3 más.",
           "Con amigos: arma una sala y manda el link. En los ajustes eliges el mapa (o al azar), el tiempo, los bots y qué extras usar: huellas, estrellitas, escondite especial, contagio y escondites que se delatan solos si alguien se queda 40 segundos en el mismo lugar.",
           "En línea: mesas de 4 a 6 personas, una ronda atrás de la otra, en mapas al azar; cada cuatro rondas, una de contagio. Si hay poca gente, a los pocos segundos puedes elegir «Entrar con IA» o seguir esperando. Los bots siempre se ven como bots.",
           "Cada ronda te da experiencia, y hay tres misiones por día. Al subir de nivel desbloqueas sombreros y formas de huella para tu talo («Personalizar» en esta página). Solo cambian cómo te ves: nada da ventaja. Si entras con Google, tu progreso te sigue a todos lados.",
@@ -812,6 +820,7 @@ export const GUIDES: Record<GameId, Guide> = {
     ],
     tips: [
       "Escóndete temprano: las huellas de último momento llevan directo a ti.",
+      "Si te descubren, no te quedes: sal con el pique, dobla una esquina y métete en otro escondite cerca de otros dos.",
       "En un escondite donde caben dos, la compañía puede salirte cara: si lo abren, caen los dos.",
       "Buscando, usa el sonar y mira el piso: las huellas frescas y los pies bajo una cortina no mienten.",
     ],

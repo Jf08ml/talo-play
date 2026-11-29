@@ -136,6 +136,8 @@ export interface TeviState {
   decoys: Record<string, boolean>;
   /** Stars picked up this round. */
   stars: Record<string, number>;
+  /** Times each hider got away from the seeker after being seen. */
+  escapes: Record<string, number>;
   /** Who survived in the special spot (set when the round closes). */
   specialWin: Record<string, boolean>;
   /** «¿Quién sobrevive?»: the caught bet on a hider still in. */
@@ -224,6 +226,7 @@ function normalizeState(raw: Partial<TeviState> | null): TeviState | null {
     bitten: raw.bitten ?? {},
     decoys: raw.decoys ?? {},
     stars: raw.stars ?? {},
+    escapes: raw.escapes ?? {},
     specialWin: raw.specialWin ?? {},
     bets: raw.bets ?? {},
     opens: raw.opens ?? 0,
@@ -383,6 +386,7 @@ function newRound(s: TeviState, settings: TeviSettings, connected: string[], gam
     bitten: {},
     decoys: {},
     stars: {},
+    escapes: {},
     specialWin: {},
     bets: {},
     opens: 0,
@@ -507,6 +511,15 @@ export function addNear(roomId: string, gameNo: number, id: string) {
   });
 }
 
+/** «¡Escapaste!»: the seeker had this hider in sight and lost it (up to `POINTS.escapeMax` a round). */
+export function addEscape(roomId: string, gameNo: number, id: string) {
+  return mutate(roomId, (s) => {
+    if (s.status !== "playing" || s.gameNo !== gameNo || s.caught[id] || !s.hiders.includes(id)) return null;
+    if ((s.escapes[id] ?? 0) >= POINTS.escapeMax) return null;
+    return { ...s, escapes: { ...s.escapes, [id]: (s.escapes[id] ?? 0) + 1 }, points: { ...s.points, [id]: (s.points[id] ?? 0) + POINTS.escape } };
+  });
+}
+
 /** The once-per-round decoy is spent. */
 export function spendDecoy(roomId: string, gameNo: number, id: string) {
   return mutate(roomId, (s) => {
@@ -584,6 +597,19 @@ export async function shakeSpot(roomId: string, gameNo: number, ci: number, id: 
     if (!b.occ[id] || b.loud >= until) return undefined;
     return { ...b, loud: until };
   });
+}
+
+/** The slam: these spots shake together for a moment (someone dove into one of them while being chased). */
+export function slamAround(roomId: string, gameNo: number, spots: number[], until: number) {
+  return Promise.all(
+    spots.map((ci) =>
+      runTransaction(boxRef(roomId, gameNo, ci), (cur: Partial<BoxState> | null) => {
+        const b = normalizeBox(cur);
+        if (b.loud >= until) return undefined;
+        return { ...b, loud: until };
+      })
+    )
+  );
 }
 
 /** Someone seeking opens a spot: who were there (everyone inside) and what it was. */

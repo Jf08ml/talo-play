@@ -62,6 +62,18 @@ export const HOLD_EVERY_MS = 11_000;
 export const HOLD_WINDOW_MS = 3000;
 export const HOLD_NEED_MS = 900;
 export const LOUD_MS = 3000;
+/** The getaway: a burst of speed when leaving a spot, and how long until the next one. */
+export const DASH_MS = 1000;
+export const DASH_MULT = 1.55;
+export const DASH_COOLDOWN_MS = 8000;
+/** Chases: «¡Te vio!» at most this often; seen this long arms an escape, lost this long pays it. */
+export const SEEN_ALERT_MS = 4000;
+export const ESCAPE_SEEN_MS = 600;
+export const ESCAPE_LOST_MS = 3000;
+/** The slam: hiding while seen this recently shakes the spots around too, this long. */
+export const SLAM_RECENT_MS = 2500;
+export const SLAM_MS = 1600;
+export const SLAM_R = 4.5;
 
 // ---- Space (m) ---------------------------------------------------------------
 
@@ -84,7 +96,7 @@ export const STAR_REACH = 0.8;
 
 // ---- Points ------------------------------------------------------------------
 
-export const POINTS = { survive: 3, near: 1, nearMax: 3, decoy: 2, capture: 2, allBonus: 3, bet: 1, star: 1, special: 4 } as const;
+export const POINTS = { survive: 3, near: 1, nearMax: 3, decoy: 2, capture: 2, allBonus: 3, bet: 1, star: 1, special: 4, escape: 2, escapeMax: 2 } as const;
 
 // ---- Phases -------------------------------------------------------------------
 
@@ -203,10 +215,13 @@ export interface Mover {
   /** Since when the stick has been pushed while inside (0 = not). */
   pushSince: number;
   moving: boolean;
+  /** The getaway burst: until when, and when the last one started. */
+  dashUntil: number;
+  lastDash: number;
 }
 
 export function newMover(x: number, y: number, a = Math.PI / 2): Mover {
-  return { x, y, a, inBox: -1, stunUntil: 0, leftAt: 0, pushSince: 0, moving: false };
+  return { x, y, a, inBox: -1, stunUntil: 0, leftAt: 0, pushSince: 0, moving: false, dashUntil: 0, lastDash: -DASH_COOLDOWN_MS };
 }
 
 /** Where each player stands at the start: the seeker in the middle, the rest in a ring around. */
@@ -222,7 +237,7 @@ export function stepMover(map: TeviMap, m: Mover, ix: number, iy: number, speed:
   if (m.inBox >= 0 || now < m.stunUntil) return;
   const len = Math.hypot(ix, iy);
   if (len < 0.08) return;
-  const k = Math.min(1, len);
+  const k = Math.min(1, len) * (now < m.dashUntil ? DASH_MULT : 1);
   const dx = (ix / len) * k * speed * dt;
   const dy = (iy / len) * k * speed * dt;
   const [x, y] = resolve(map, m.x + dx, m.y + dy, BODY_R, solid);
@@ -243,6 +258,27 @@ export function wantsOut(map: TeviMap, m: Mover, ix: number, iy: number, now: nu
   if (now - m.pushSince < EXIT_HOLD_MS) return null;
   m.pushSince = 0;
   return exitSpot(map, m.inBox, ix, iy, solid);
+}
+
+/** Leaving a spot: the getaway burst, if it's recharged. Returns whether it fired. */
+export function startDash(m: Mover, now: number): boolean {
+  if (now - m.lastDash < DASH_COOLDOWN_MS) return false;
+  m.lastDash = now;
+  m.dashUntil = now + DASH_MS;
+  return true;
+}
+
+/** The slam: a spot and the (up to two) nearest lit ones around it that shake together. */
+export function slamSpots(map: TeviMap, active: number[], ci: number): number[] {
+  const c = map.containers[ci];
+  const near = active
+    .filter((o) => o !== ci)
+    .map((o) => ({ o, d: Math.hypot(map.containers[o].x - c.x, map.containers[o].y - c.y) }))
+    .filter((x) => x.d <= SLAM_R)
+    .sort((a, b) => a.d - b.d)
+    .slice(0, 2)
+    .map((x) => x.o);
+  return [ci, ...near];
 }
 
 /** The nearest lit spot within `reach` of its edge from a point (−1 = none). */

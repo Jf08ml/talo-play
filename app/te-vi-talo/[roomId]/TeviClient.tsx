@@ -250,6 +250,7 @@ export default function TeviClient({ roomId }: { roomId: string }) {
       near: state.near[myId] ?? 0,
       bitten: state.bitten[myId] ?? 0,
       special: !!state.specialWin[myId],
+      escapes: state.escapes[myId] ?? 0,
       kinds: [...hidKinds.current],
     });
     storeProgress(next);

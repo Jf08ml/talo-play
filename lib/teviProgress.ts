@@ -92,12 +92,14 @@ export interface RoundStats {
   bitten: number;
   /** Survived in the special spot. */
   special: boolean;
+  /** Times I got away after the seeker saw me. */
+  escapes: number;
   /** Kinds of spots I hid in this round. */
   kinds: string[];
 }
 
 export function roundXp(s: RoundStats): number {
-  return 15 + s.captures * 12 + (s.survived ? 20 : 0) + s.stars * 4 + s.near * 5 + s.bitten * 8 + (s.special ? 25 : 0) + (s.won ? 15 : 0);
+  return 15 + s.captures * 12 + (s.survived ? 20 : 0) + s.stars * 4 + s.near * 5 + s.bitten * 8 + (s.special ? 25 : 0) + s.escapes * 8 + (s.won ? 15 : 0);
 }
 
 export interface MissionDef {
@@ -117,6 +119,7 @@ export const MISSIONS: MissionDef[] = [
   { id: "casi3", text: "Que casi te encuentren 3 veces", goal: 3, xp: 60, count: (s) => s.near },
   { id: "debajo", text: "Escóndete debajo de una cama o una mesa", goal: 1, xp: 40, count: (s) => (s.kinds.some((k) => k === "cama" || k === "mesa") ? 1 : 0) },
   { id: "cortina", text: "Escóndete detrás de una cortina", goal: 1, xp: 40, count: (s) => (s.kinds.includes("cortina") ? 1 : 0) },
+  { id: "escapa2", text: "Escápate del buscador 2 veces", goal: 2, xp: 70, count: (s) => s.escapes },
   { id: "rondas4", text: "Juega 4 rondas", goal: 4, xp: 50, count: () => 1 },
   { id: "buscador", text: "Gana una ronda buscando", goal: 1, xp: 80, count: (s) => (s.seeker && s.won ? 1 : 0) },
 ];

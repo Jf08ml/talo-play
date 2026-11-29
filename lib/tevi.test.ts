@@ -49,7 +49,13 @@ import {
   rustleAt,
   seekerObservation,
   seekerPace,
+  slamSpots,
   sonarHint,
+  startDash,
+  DASH_COOLDOWN_MS,
+  DASH_MS,
+  SLAM_MS,
+  SLAM_RECENT_MS,
   startSpot,
   stepMover,
   tellShows,
@@ -182,9 +188,22 @@ test("footprints follow a walk and fade", () => {
   assert.equal(prints.length, 0);
 });
 
+test("the getaway burst only fires when recharged; the slam shakes up to three spots around", () => {
+  const m = newMover(1, 1);
+  assert.equal(startDash(m, 10_000), true);
+  assert.equal(m.dashUntil, 10_000 + DASH_MS);
+  assert.equal(startDash(m, 10_000 + DASH_COOLDOWN_MS - 1), false);
+  assert.equal(startDash(m, 10_000 + DASH_COOLDOWN_MS), true);
+  const active = activeContainers(MAPS.casa, 9);
+  const spots = slamSpots(MAPS.casa, active, active[0]);
+  assert.equal(spots[0], active[0]);
+  assert.ok(spots.length >= 1 && spots.length <= 3);
+  for (const ci of spots) assert.ok(active.includes(ci));
+});
+
 test("progress: XP, missions once, looks only by level", () => {
   const p = { xp: 0, look: { h: "corona", f: "rayos" }, day: "", missions: {}, done: [], rounds: 0, found: 0, stars: 0 };
-  const { next, result } = applyRound(p, { seeker: false, won: true, survived: true, captures: 0, stars: 3, near: 1, bitten: 1, special: true, kinds: ["cama"] });
+  const { next, result } = applyRound(p, { seeker: false, won: true, survived: true, captures: 0, stars: 3, near: 1, bitten: 1, special: true, escapes: 1, kinds: ["cama"] });
   assert.ok(result.gained > 0 && next.xp === result.gained && next.rounds === 1);
   assert.deepEqual(validLook(p.look, 1), { h: "ninguno", f: "patitas" });
   assert.deepEqual(knownLook(p.look), p.look);
@@ -203,6 +222,8 @@ function simulateRound(map: TeviMap, seed: number, hiders: number, level: BotLev
   const active = activeContainers(map, seed);
   const inside = new Map<number, string[]>();
   const decoys = new Map<number, string>();
+  const slammed = new Map<number, number>();
+  const lastSeen = new Map<string, number>();
   const openedAt = new Map<number, number>();
   const prints: Print[] = [];
   const last = new Map<string, { x: number; y: number; side: 0 | 1 }>();
@@ -231,12 +252,14 @@ function simulateRound(map: TeviMap, seed: number, hiders: number, level: BotLev
           h.m.inBox = -1;
           [h.m.x, h.m.y] = out;
           h.m.leftAt = now;
+          startDash(h.m, now);
         }
       } else if (d.hide >= 0) {
         const now_in = inside.get(d.hide) ?? [];
         if (now_in.length >= SPOTS[map.containers[d.hide].kind].cap || decoys.has(d.hide)) containerTaken(h.b, d.hide);
         else {
           inside.set(d.hide, [...now_in, h.id]);
+          if (now - (lastSeen.get(h.id) ?? -1e9) < SLAM_RECENT_MS) for (const ci of slamSpots(map, active, d.hide)) slammed.set(ci, now + SLAM_MS);
           h.m.inBox = d.hide;
           h.m.x = map.containers[d.hide].x;
           h.m.y = map.containers[d.hide].y;
@@ -250,7 +273,8 @@ function simulateRound(map: TeviMap, seed: number, hiders: number, level: BotLev
     prunePrints(prints, now);
     if (phase !== "seek") continue;
     const views = hs.map((h) => ({ id: h.id, x: h.m.x, y: h.m.y, inBox: h.m.inBox, caught: h.caught }));
-    const rustle = (ci: number) => (decoys.has(ci) ? rustleAt(normalizeBox({ d: "x", dat: 0 }), now, false, HIDE_MS) : 0);
+    for (const v of views) if (!v.caught && v.inBox < 0 && Math.hypot(v.x - seeker.x, v.y - seeker.y) <= VIEW_R && lineOfSight(map, seeker.x, seeker.y, v.x, v.y)) lastSeen.set(v.id, now);
+    const rustle = (ci: number) => Math.max(decoys.has(ci) ? rustleAt(normalizeBox({ d: "x", dat: 0 }), now, false, HIDE_MS) : 0, now < (slammed.get(ci) ?? 0) ? 1 : 0);
     const obs = seekerObservation(map, seeker, views, active, rustle, sonar && now < sonar.until ? sonar : null, now, (ci) => tellShows(map, ci, boxOf(ci), seeker.x, seeker.y), prints);
     const d = thinkSeeker(map, sBrain, obs, now - sonarAt >= SONAR_COOLDOWN_MS, rnd);
     if (d.sonar && now - sonarAt >= SONAR_COOLDOWN_MS) {
