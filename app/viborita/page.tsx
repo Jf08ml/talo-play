@@ -9,6 +9,7 @@ import { CARD, PRIMARY_BUTTON, segmentClass } from "@/components/ui";
 import { enterOnline, getTop, onlineCount, type TopEntry } from "@/lib/vibora";
 import { trackEvent } from "@/lib/analytics";
 import { SETTINGS } from "./settings";
+import SnakeCard from "@/components/vibora/SnakeCard";
 
 type Mode = "online" | "amigos";
 
@@ -26,6 +27,7 @@ export default function ViboritaHome() {
             <Users className="h-4 w-4" /> Solo con amigos
           </button>
         </div>
+        <SnakeCard />
         {mode === "online" ? <OnlineCard /> : <CreateRoomForm settings={SETTINGS} />}
       </div>
     </GameLobby>
@@ -63,8 +65,8 @@ function OnlineCard() {
       <div>
         <h2 className="font-display text-lg font-semibold text-slate-100">Un mapa con gente de todos lados</h2>
         <p className="mt-1 text-sm text-slate-400">
-          No hay tiempo: crece todo lo que puedas y llega al primer puesto. Pero cuidado: si chocas contra la cabeza de otra víbora o
-          contra el borde, pierdes y tu cuerpo queda para que se lo coman los demás.
+          No hay tiempo: crece todo lo que puedas, agarra poderes y llega al primer puesto. Pero cuidado: si chocas contra la cabeza
+          de otra víbora o contra el borde, pierdes y tu cuerpo queda para que se lo coman los demás.
         </p>
       </div>
       {count !== null && count > 0 && (

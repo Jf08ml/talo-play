@@ -7,8 +7,22 @@ import { choices, type GameSettings } from "@/components/RoomSettings";
 /** How long a match lasts and how many snakes share the map. */
 export const SETTINGS: GameSettings<ViboraSettings> = {
   game: "vibora",
-  initial: { minutes: 3, snakes: 8 },
+  initial: { minutes: 3, snakes: 8, mode: "todos" },
   fields: [
+    {
+      kind: "choice",
+      key: "mode",
+      label: "Modo",
+      layout: "segment",
+      options: [
+        { value: "todos", label: "Todos contra todos" },
+        { value: "equipos", label: "Rojo contra azul" },
+      ],
+      hint: (v) =>
+        v.mode === "equipos"
+          ? "Dos equipos: entre compañeros se atraviesan sin chocar. Gana el equipo que sume más largo al final."
+          : "Cada uno por su cuenta: gana la víbora más larga al final.",
+    },
     { kind: "choice", key: "minutes", label: "Duración", options: choices(MINUTE_OPTIONS, (n) => `${n} min`) },
     {
       kind: "choice",
@@ -25,6 +39,6 @@ export const SETTINGS: GameSettings<ViboraSettings> = {
   save: (roomId, v) => saveRoomSettings(roomId, "vibora/state", { ...v }),
   fromMeta: (meta) => {
     const m = normalizeMeta(meta);
-    return { minutes: m.minutes, snakes: m.snakes };
+    return { minutes: m.minutes, snakes: m.snakes, mode: m.mode };
   },
 };

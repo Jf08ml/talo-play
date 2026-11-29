@@ -6,16 +6,16 @@ import { mulberry32 } from "./random";
  * body is the trail the head left, as long as its mass allows
  * (`lengthOf`). Mass is the score: pellets add to it, boosting spends it.
  *
- * A head that crosses another snake's body behind its neck (the length it
- * has at mass 0, `NECK`) cuts it there: the victim keeps the front part and
- * the cutter eats the mass of the rest (`findCut`). Snakes never die; the
- * arena's edge is a wall that burns mass while you touch it.
+ * Bodies are solid: a head that touches another snake's body crashes
+ * (`findCrash`; head on, the smaller one), so you win by getting in front
+ * of others (a turbo helps) or coiling around them. A crashed snake falls as
+ * remains anyone can eat (`spreadDrops`). Online a crash is the end of that
+ * life, and so is touching the edge; with friends you're back a few seconds
+ * later, small, and the edge only burns mass while you touch it.
  *
- * Online it's for keeps: head and neck are hard, so a head that runs into
- * them crashes (`findCrash`; head on, the smaller one), and so does one that
- * touches the edge. What's lost falls as remains anyone can eat (`spreadDrops`):
- * all of a crashed snake, and half of a cut tail (the cutter eats the rest
- * at once), so trading cuts back and forth doesn't pay.
+ * Power-ups lie on the map like pellets (seeded, `powerAt`): a magnet that
+ * widens the reach to eat, a shield (nobody can cut you and, online, you
+ * don't crash), a free turbo and a star worth a lot of mass.
  */
 
 export const START_MASS = 10;
@@ -36,8 +36,8 @@ export const BOOST_MIN = 10;
 export const EDGE_BURN = 10;
 /** After spawning nobody can cut you for this long. */
 export const SPAWN_SHIELD_MS = 2500;
-/** After being cut, the victim can't be cut again for this long. */
-export const CUT_COOLDOWN_MS = 1500;
+/** With friends, how long a crashed snake waits to come back. */
+export const RESPAWN_MS = 3000;
 
 export const lengthOf = (mass: number) => NECK + Math.max(0, mass) * LEN_PER_MASS;
 export const massForLength = (len: number) => Math.max(0, Math.floor((len - NECK) / LEN_PER_MASS));
@@ -66,8 +66,11 @@ export interface Snake {
   boosting: boolean;
   /** Touching the edge this frame. */
   burning: boolean;
-  /** Server time until which nobody can cut it. */
+  /** Server time until which it doesn't crash and nobody crashes into it. */
   shieldUntil: number;
+  /** Server times until which a magnet or a free turbo lasts (local to its runner). */
+  magnetUntil?: number;
+  turboUntil?: number;
 }
 
 /** A new snake somewhere in the arena, away from the edge and the given heads. */
@@ -100,14 +103,14 @@ function angleDiff(to: number, from: number): number {
  * boosts if asked and it can, keeps it inside the arena and trims the trail
  * to its length.
  */
-export function stepSnake(s: Snake, target: number | null, boost: boolean, dt: number, radius: number) {
+export function stepSnake(s: Snake, target: number | null, boost: boolean, dt: number, radius: number, freeBoost = false) {
   if (target !== null) {
     const turn = turnRateOf(s.mass) * dt;
     s.a += Math.max(-turn, Math.min(turn, angleDiff(target, s.a)));
   }
-  s.boosting = boost && s.mass >= BOOST_MIN;
-  if (s.boosting) s.mass = Math.max(0, s.mass - BOOST_COST * dt);
-  const speed = s.boosting ? BOOST_SPEED : SPEED;
+  s.boosting = freeBoost || (boost && s.mass >= BOOST_MIN);
+  if (s.boosting && !freeBoost) s.mass = Math.max(0, s.mass - BOOST_COST * dt);
+  const speed = freeBoost ? BOOST_SPEED * 1.08 : s.boosting ? BOOST_SPEED : SPEED;
   s.x += Math.cos(s.a) * speed * dt;
   s.y += Math.sin(s.a) * speed * dt;
 
@@ -149,66 +152,32 @@ export function bodyOf(s: Snake, step = 1): number[] {
 }
 
 /**
- * Where a head of radius `headR` at (x, y) cuts `body` (flat, head first),
- * as the length the victim keeps, or null. The neck can't be cut, and a cut
- * must take something.
- */
-export function findCut(x: number, y: number, headR: number, body: number[], bodyR: number, bodyMass: number): number | null {
-  const reach = headR * 0.7 + bodyR * 0.8;
-  let acc = 0;
-  for (let i = 2; i + 1 < body.length; i += 2) {
-    const ax = body[i - 2];
-    const ay = body[i - 1];
-    const bx = body[i];
-    const by = body[i + 1];
-    const len = Math.hypot(bx - ax, by - ay);
-    const start = acc;
-    acc += len;
-    if (acc <= NECK || len === 0) continue;
-    // Closest point of the segment to the head.
-    let t = ((x - ax) * (bx - ax) + (y - ay) * (by - ay)) / (len * len);
-    t = Math.max(0, Math.min(1, t));
-    const px = ax + (bx - ax) * t;
-    const py = ay + (by - ay) * t;
-    if (Math.hypot(x - px, y - py) > reach) continue;
-    const keep = Math.max(NECK, start + len * t);
-    return bodyMass - massForLength(keep) >= 1 ? keep : null;
-  }
-  return null;
-}
-
-/** Cuts a snake's own trail to `keep` length (the victim's side of a cut). */
-export function applyCut(s: Snake, keep: number) {
-  s.mass = Math.min(s.mass, massForLength(keep));
-  const n = Math.ceil(keep / SEG) + 1;
-  if (s.trail.length > n * 2) s.trail.length = n * 2;
-}
-
-/**
- * Whether a head at (x, y) crashes into `other`'s head or neck (online).
- * Head on, the smaller one crashes (both on a tie); each runner checks its own.
+ * Whether a head at (x, y) crashes into `other`: head on, the smaller one
+ * crashes (both on a tie); anywhere else on its body, the head that touches
+ * it. Each runner checks its own snake.
  */
 export function findCrash(x: number, y: number, r: number, mass: number, other: { body: number[]; r: number; mass: number }): boolean {
   const b = other.body;
   if (b.length < 2) return false;
   const headGap = Math.hypot(x - b[0], y - b[1]);
   if (headGap < (r + other.r) * 0.85) return mass <= other.mass;
-  // The neck, past the head itself.
-  let acc = 0;
-  for (let i = 2; i + 1 < b.length && acc < NECK; i += 2) {
+  const reach = r * 0.6 + other.r * 0.8;
+  // Quick skip: nothing of that body can be this close if the head is far beyond its length.
+  for (let i = 2; i + 1 < b.length; i += 2) {
     const ax = b[i - 2];
     const ay = b[i - 1];
     const bx = b[i];
     const by = b[i + 1];
-    const len = Math.hypot(bx - ax, by - ay);
-    acc += len;
-    if (len === 0) continue;
-    let t = ((x - ax) * (bx - ax) + (y - ay) * (by - ay)) / (len * len);
+    const len2 = (bx - ax) ** 2 + (by - ay) ** 2;
+    if (Math.abs(x - bx) > reach + 40 && Math.abs(x - ax) > reach + 40) continue;
+    if (Math.abs(y - by) > reach + 40 && Math.abs(y - ay) > reach + 40) continue;
+    let t = len2 ? ((x - ax) * (bx - ax) + (y - ay) * (by - ay)) / len2 : 0;
     t = Math.max(0, Math.min(1, t));
     const px = ax + (bx - ax) * t;
     const py = ay + (by - ay) * t;
+    // Right next to its head is the head-on case above.
     if (Math.hypot(px - b[0], py - b[1]) < other.r * 1.2) continue;
-    if (Math.hypot(x - px, y - py) < r * 0.6 + other.r * 0.8) return true;
+    if (Math.hypot(x - px, y - py) < reach) return true;
   }
   return false;
 }
@@ -248,6 +217,45 @@ export function pelletAt(seed: number, i: number, gen: number, radius: number): 
 export const pelletRadius = (v: number) => 4 + v * 1.6;
 export const eatReach = (snakeR: number, v: number) => snakeR + pelletRadius(v) + 10;
 
+// ---- Power-ups -----------------------------------------------------------------
+
+export type PowerKind = "iman" | "escudo" | "turbo" | "estrella";
+
+export const POWERS: Record<PowerKind, { label: string; ms: number; color: string }> = {
+  iman: { label: "Imán", ms: 9000, color: "#38bdf8" },
+  escudo: { label: "Escudo", ms: 6000, color: "#a3e635" },
+  turbo: { label: "Turbo gratis", ms: 5000, color: "#facc15" },
+  estrella: { label: "Estrella", ms: 0, color: "#f472b6" },
+};
+/** Mass a star gives. */
+export const STAR_MASS = 25;
+/** With a magnet, the reach to eat grows this many times. */
+export const MAGNET_REACH = 3.2;
+
+export interface Power {
+  x: number;
+  y: number;
+  kind: PowerKind;
+}
+
+/** Power-ups on a map of this size. */
+export function powerCount(radius: number): number {
+  return Math.max(4, Math.round(radius / 260));
+}
+
+/** Power-up `i` in its `gen`-th life: same on every client. */
+export function powerAt(seed: number, i: number, gen: number, radius: number): Power {
+  const rand = mulberry32((seed ^ Math.imul(i + 101, 0x27d4eb2f) ^ Math.imul(gen + 7, 0x165667b1)) >>> 0);
+  const r = Math.sqrt(rand()) * (radius - 160);
+  const t = rand() * Math.PI * 2;
+  const roll = rand();
+  const kind: PowerKind = roll < 0.3 ? "iman" : roll < 0.55 ? "escudo" : roll < 0.82 ? "turbo" : "estrella";
+  return { x: Math.cos(t) * r, y: Math.sin(t) * r, kind };
+}
+
+/** Reach to grab a power-up. */
+export const powerReach = (snakeR: number) => snakeR + 22;
+
 // ---- Bots -----------------------------------------------------------------
 
 export interface BotBrain {
@@ -255,13 +263,15 @@ export interface BotBrain {
   target: number;
   boost: boolean;
   nextThink: number;
-  /** 0–1: how much it goes after other snakes' tails. */
+  /** 0–1: how much it tries to get in front of other snakes. */
   aggression: number;
   /** Random wander offset, so they don't all beeline. */
   wobble: number;
   /** How far ahead it watches for heads and the edge: the careless ones crash. */
   caution: number;
   nextDanger: number;
+  /** Which way it circles a smaller snake to close it in (1 or -1). */
+  orbit: number;
 }
 
 export function newBrain(id: string): BotBrain {
@@ -272,10 +282,11 @@ export function newBrain(id: string): BotBrain {
     target: 0,
     boost: false,
     nextThink: 0,
-    aggression: 0.15 + rand() * 0.45,
-    wobble: (rand() - 0.5) * 0.6,
-    caution: 60 + rand() * 140,
+    aggression: 0.35 + rand() * 0.5,
+    wobble: (rand() - 0.5) * 0.5,
+    caution: 100 + rand() * 120,
     nextDanger: 0,
+    orbit: rand() < 0.5 ? 1 : -1,
   };
 }
 
@@ -303,7 +314,7 @@ export function thinkBot(
 ) {
   // Danger first, checked more often than the plan: the edge and heads ahead.
   if (nowMs >= brain.nextDanger) {
-    brain.nextDanger = nowMs + 90 + Math.random() * 90;
+    brain.nextDanger = nowMs + 70 + Math.random() * 70;
     const look = brain.caution + (bot.boosting ? 90 : 40);
     const ahead = { x: bot.x + Math.cos(bot.a) * look, y: bot.y + Math.sin(bot.a) * look };
     if (Math.hypot(ahead.x, ahead.y) > radius - radiusOf(bot.mass) - 10) {
@@ -312,17 +323,32 @@ export function thinkBot(
       brain.nextThink = nowMs + 500;
       return;
     }
+    // Any body ahead (bodies are solid): turn away from the nearest point in front.
+    // The careless ones sometimes don't look (that's how they crash).
+    // A distracted moment lasts a bit, so it can really run into something.
+    const slip = Math.max(0.012, (220 - brain.caution) / 1500);
+    if (Math.random() < slip) {
+      brain.nextDanger = nowMs + 350 + Math.random() * 450;
+      return;
+    }
+    let worst: { side: number; d: number } | null = null;
     for (const o of others) {
       if (o.id === id || o.shielded || o.body.length < 2) continue;
-      const dx = o.body[0] - bot.x;
-      const dy = o.body[1] - bot.y;
-      const dist = Math.hypot(dx, dy);
-      if (dist > look + o.r) continue;
-      const side = angleDiff(Math.atan2(dy, dx), bot.a);
-      if (Math.abs(side) > 1.1) continue;
-      brain.target = bot.a - Math.sign(side || 1) * 1.5;
-      brain.boost = false;
-      brain.nextThink = nowMs + 350;
+      for (let i = 0; i + 1 < o.body.length; i += 4) {
+        const dx = o.body[i] - bot.x;
+        const dy = o.body[i + 1] - bot.y;
+        if (Math.abs(dx) > look + 40 || Math.abs(dy) > look + 40) continue;
+        const dist = Math.hypot(dx, dy) - o.r;
+        if (dist > look * 0.75) continue;
+        const side = angleDiff(Math.atan2(dy, dx), bot.a);
+        if (Math.abs(side) > 0.9) continue;
+        if (!worst || dist < worst.d) worst = { side, d: dist };
+      }
+    }
+    if (worst) {
+      brain.target = bot.a - Math.sign(worst.side || 1) * 1.6;
+      brain.boost = worst.d < 40 && bot.mass > BOOST_MIN + 5 && Math.random() < 0.3;
+      brain.nextThink = nowMs + 300;
       return;
     }
   }
@@ -335,29 +361,44 @@ export function thinkBot(
     return;
   }
 
-  // A tail to cut: a cuttable point of a rival close in front.
+  // Big enough: circle a smaller snake close by, so it has nowhere to go.
+  if (bot.mass > 80 && Math.random() < brain.aggression) {
+    let prey: { a: number; d: number } | null = null;
+    for (const o of others) {
+      if (o.id === id || o.shielded || o.body.length < 2 || o.mass > bot.mass * 0.6) continue;
+      const dx = o.body[0] - bot.x;
+      const dy = o.body[1] - bot.y;
+      const dist = Math.hypot(dx, dy);
+      if (dist > 160 + bot.mass * 0.6) continue;
+      if (!prey || dist < prey.d) prey = { a: Math.atan2(dy, dx), d: dist };
+    }
+    if (prey) {
+      // Sideways to it, a little inward, so the body wraps around.
+      brain.target = prey.a + brain.orbit * (Math.PI / 2 - 0.35);
+      brain.boost = bot.mass > 120 && Math.random() < 0.25;
+      brain.nextThink = nowMs + 160;
+      return;
+    }
+  }
+
+  // Cut someone off: get in front of a nearby head so it runs into this body.
   if (Math.random() < brain.aggression) {
     let best: { a: number; d: number } | null = null;
     for (const o of others) {
-      if (o.id === id || o.shielded || o.mass < 12) continue;
-      let acc = 0;
-      for (let i = 2; i + 1 < o.body.length; i += 2) {
-        acc += Math.hypot(o.body[i] - o.body[i - 2], o.body[i + 1] - o.body[i - 1]);
-        if (acc < NECK + 40) continue;
-        const dx = o.body[i] - bot.x;
-        const dy = o.body[i + 1] - bot.y;
-        const dist = Math.hypot(dx, dy);
-        if (dist > 380) continue;
-        const a = Math.atan2(dy, dx);
-        if (Math.abs(angleDiff(a, bot.a)) > 1.6) continue;
-        // Cutting closer to the head takes more.
-        const score = dist - (o.body.length - i) * 2;
-        if (!best || score < best.d) best = { a, d: score };
-      }
+      if (o.id === id || o.shielded || o.body.length < 4) continue;
+      const heading = Math.atan2(o.body[1] - o.body[3], o.body[0] - o.body[2]);
+      const ahead = 140 + o.r * 4;
+      const tx = o.body[0] + Math.cos(heading) * ahead;
+      const ty = o.body[1] + Math.sin(heading) * ahead;
+      const dist = Math.hypot(tx - bot.x, ty - bot.y);
+      if (dist > 420) continue;
+      const a = Math.atan2(ty - bot.y, tx - bot.x);
+      if (Math.abs(angleDiff(a, bot.a)) > 1.4) continue;
+      if (!best || dist < best.d) best = { a, d: dist };
     }
     if (best) {
       brain.target = best.a + (Math.random() - 0.5) * 0.15;
-      brain.boost = bot.mass > 35 && Math.random() < 0.45;
+      brain.boost = bot.mass > 25 && best.d < 300 && Math.random() < 0.7;
       return;
     }
   }
@@ -367,7 +408,7 @@ export function thinkBot(
     const dx = p.x - bot.x;
     const dy = p.y - bot.y;
     const dist = Math.hypot(dx, dy);
-    if (dist > 700) continue;
+    if (dist > 900) continue;
     const a = Math.atan2(dy, dx);
     // Pellets behind need a full turn: worth less.
     const s = (p.v * 60) / (dist + 40) - Math.abs(angleDiff(a, bot.a)) * 0.08;

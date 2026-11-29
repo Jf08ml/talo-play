@@ -4,8 +4,10 @@ import { useEffect, useRef, useState } from "react";
 import {
   CLOSE_GRACE_MS,
   CRASH_DROP_SHARE,
-  CUT_DROP_SHARE,
-  DROP_LIFE_MS,
+  BOOST_DROP_EVERY_MS,
+  BOOST_DROP_LIFE_MS,
+  BOOST_DROP_SHARE,
+  dropLife,
   clearDrops,
   dropRemains,
   eatDrop,
@@ -16,38 +18,50 @@ import {
   type ViboraDrop,
   ONLINE_CROWD,
   addOnlineBot,
+  arenaRadiusAt,
+  resizeArena,
+  upgradeWorld,
+  MAX_SNAKES,
   removeOnlineBot,
   submitBest,
   subscribeTop,
   type TopEntry,
   closeVibora,
-  cutSnake,
   decodeBody,
   eatPellet,
+  eatPower,
   encodeBody,
+  teamOf,
+  TEAM_INFO,
   isBot,
   openPose,
+  clearPose,
   sendBotPoses,
   snakeInfo,
-  subscribeCuts,
   subscribeFood,
   subscribePoses,
-  type ViboraCut,
   type ViboraPose,
   type ViboraState,
 } from "@/lib/vibora";
 import {
+  BOOST_COST,
   BOOST_MIN,
+  arenaRadius,
   BOOST_SPEED,
-  CUT_COOLDOWN_MS,
+  RESPAWN_MS,
+  MAGNET_REACH,
+  POWERS,
+  STAR_MASS,
+  powerAt,
+  powerCount,
+  powerReach,
+  type Power,
+  type PowerKind,
   SEG,
   SPEED,
-  applyCut,
   bodyOf,
   eatReach,
   findCrash,
-  findCut,
-  massForLength,
   newBrain,
   pelletAt,
   radiusOf,
@@ -66,8 +80,25 @@ import type { PresenceMap } from "@/lib/presence";
 import { useCountdownTicks } from "@/hooks/useSound";
 import { useWakeLock } from "@/components/carreras/Controller";
 import { useFinePointer } from "@/components/arena/Controls";
-import { Painter } from "@/lib/viboraDraw";
+import { Painter, type Mood } from "@/lib/viboraDraw";
+import { EMPTY_STATS, applyLife, knownLook, loadProgress, storeProgress, type LifeResult, type LifeStats, type SnakeLook } from "@/lib/viboraProgress";
 import Hud, { type Crash, type FeedItem, type HudData } from "./Hud";
+import { useViboraView } from "./view";
+import type { ViboraScene, World3D } from "@/lib/vibora3d";
+
+/**
+ * A friends' match's stats for the results screen (the game unmounts when
+ * the match ends): `room:gameNo` and what I did.
+ */
+let lastMatch: { key: string; stats: LifeStats } | null = null;
+export const matchStats = (key: string): LifeStats | null => (lastMatch?.key === key ? lastMatch.stats : null);
+
+/** Adds a finished online life to the progress. */
+function settleLife(stats: LifeStats): LifeResult {
+  const { next, result } = applyLife(loadProgress(), stats);
+  storeProgress(next);
+  return result;
+}
 
 /** A snake as drawn and hit this frame: local (mine, my bots) or from its pose. */
 interface View {
@@ -82,6 +113,9 @@ interface View {
   shielded: boolean;
   boosting: boolean;
   burning: boolean;
+  look: SnakeLook;
+  magnet: boolean;
+  level: number;
 }
 
 interface Particle {
@@ -169,6 +203,23 @@ export default function ViboraGame({
   const [crashed, setCrashed] = useState<Crash | null>(null);
   const respawnRef = useRef(false);
   const touch = !useFinePointer();
+  // 3D or the light 2D: the loop reads them from refs (switching never restarts the match).
+  const viewState = useViboraView();
+  const viewRef = useRef(viewState.view);
+  const qualityRef = useRef(viewState.quality);
+  const [notice, setNotice] = useState<string | null>(null);
+  const setViewRef = useRef(viewState.setView);
+  useEffect(() => {
+    viewRef.current = viewState.view;
+    qualityRef.current = viewState.quality;
+    setViewRef.current = viewState.setView;
+  });
+  /** The loop asks for 2D when 3D is too slow here (or can't start). */
+  const fallbackRef = useRef((why: "lento" | "sin3d") => {
+    setViewRef.current("2d");
+    setNotice(why === "lento" ? "Pasamos a 2D para que vaya más fluido en este equipo." : "Este equipo no puede mostrar el 3D: seguimos en 2D.");
+    window.setTimeout(() => setNotice(null), 5000);
+  });
 
   useWakeLock();
   useCountdownTicks(hud?.countdown ?? (hud && hud.secondsLeft !== null && hud.secondsLeft <= 10 ? hud.secondsLeft : null), 10);
@@ -257,7 +308,11 @@ export default function ViboraGame({
     const ctx = canvas?.getContext("2d");
     if (!canvas || !ctx) return;
     const s0 = stateRef.current;
-    const { seed, radius, pellets: pelletCount } = s0;
+    const { seed } = s0;
+    /** The edge this frame (it moves when the arena grows or shrinks), and the pellet field. */
+    let radius = arenaRadiusAt(s0, serverNow());
+    let fieldR = s0.maxRadius;
+    let pelletCount = s0.pellets;
     const painter = new Painter(ctx);
     const popups: { x: number; y: number; text: string; color: string; life: number }[] = [];
     let look = 0;
@@ -265,23 +320,9 @@ export default function ViboraGame({
     let poses: Record<string, ViboraPose> = {};
     const decoded = new Map<string, { t: number; at: number; body: number[] }>();
     let eaten: Record<string, number> = {};
-    let cuts: Record<string, ViboraCut> = {};
-    let cutsLoaded = false;
-    /** Last cut applied per snake I run, and last cut announced per victim. */
-    const applied = new Map<string, number>();
-    const announced = new Map<string, number>();
 
     const unsubPoses = subscribePoses(roomId, (p) => (poses = p));
     const unsubFood = subscribeFood(roomId, gameNo, (e) => (eaten = e));
-    const unsubCuts = subscribeCuts(roomId, gameNo, (c) => {
-      cuts = c;
-      if (!cutsLoaded) {
-        // Cuts from before arriving are old news, and don't touch a fresh snake.
-        for (const [id, cut] of Object.entries(c)) announced.set(id, cut.n);
-        if (c[myId]) applied.set(myId, Math.max(applied.get(myId) ?? 0, c[myId].n));
-      }
-      cutsLoaded = true;
-    });
     const myPose = openPose(roomId, myId);
     let crashes: Record<string, ViboraDeath> = {};
     let crashesLoaded = false;
@@ -294,23 +335,73 @@ export default function ViboraGame({
     let drops: Record<string, ViboraDrop> = {};
     const unsubDrops = subscribeDrops(roomId, (d) => (drops = d));
 
-    const cache: (Pellet & { gen: number; born: number })[] = [];
+    // Pellets and power-ups are seeded over the whole field; only those inside the edge are on the map.
+    const cache: (Pellet & { gen: number; born: number; d: number })[] = [];
     const pellet = (i: number) => {
       const gen = eaten[`f${i}`] ?? 0;
       let p = cache[i];
       if (!p || p.gen !== gen) {
-        p = { ...pelletAt(seed, i, gen, radius), gen, born: p ? performance.now() : 0 };
+        const at = pelletAt(seed, i, gen, fieldR);
+        p = { ...at, gen, born: p ? performance.now() : 0, d: Math.hypot(at.x, at.y) };
         cache[i] = p;
       }
       return p;
     };
+    let powerTotal = powerCount(fieldR);
+    const powerCache: (Power & { gen: number; born: number; d: number })[] = [];
+    const power = (i: number) => {
+      const gen = eaten[`p${i}`] ?? 0;
+      let q = powerCache[i];
+      if (!q || q.gen !== gen) {
+        const at = powerAt(seed, i, gen, fieldR);
+        q = { ...at, gen, born: q ? performance.now() : 0, d: Math.hypot(at.x, at.y) };
+        powerCache[i] = q;
+      }
+      return q;
+    };
+    /** Inside the edge (with a margin), so it can be eaten and is drawn. */
+    const onMap = (d: number) => d < radius - 30;
+    let nextResize = 0;
+    let upgraded = false;
     const eating = new Set<string>();
-    const cutting = new Set<string>();
 
     let me: Snake | null = null;
     /** Online: I crashed and haven't asked to play again. */
     let out = false;
-    let life = { start: 0, best: 0, cuts: 0, rank: 0 };
+    let life = { start: 0, best: 0, cuts: 0, rank: 0, powers: 0, food: 0, leader: false, boostS: 0 };
+    const statsOf = (now: number, won = false): LifeStats => ({
+      ...EMPTY_STATS,
+      best: Math.floor(Math.max(life.best, me?.mass ?? 0)),
+      cuts: life.cuts,
+      powers: life.powers,
+      food: Math.floor(life.food),
+      leader: life.leader,
+      boostSeconds: life.boostS,
+      seconds: Math.round((now - life.start) / 1000),
+      won,
+    });
+    let lastEat = 0;
+    /** Mass a paid turbo has burned and not dropped yet, per snake I run. */
+    const burned = new Map<string, { m: number; at: number }>();
+    /** After a step: a paid turbo drops part of what it burned at the tail, every so often. */
+    const boostTrail = (id: string, s: Snake, free: boolean, dt: number, t: number) => {
+      if (!s.boosting || free) return;
+      const b = burned.get(id) ?? { m: 0, at: t };
+      burned.set(id, b);
+      b.m += BOOST_COST * dt;
+      if (t - b.at < BOOST_DROP_EVERY_MS || b.m < 1) return;
+      const n = s.trail.length;
+      const x = n >= 2 ? s.trail[n - 2] : s.x;
+      const y = n >= 2 ? s.trail[n - 1] : s.y;
+      const v = Math.round(b.m * BOOST_DROP_SHARE * 10) / 10;
+      b.m = 0;
+      b.at = t;
+      dropRemains(roomId, [{ x: x + (Math.random() - 0.5) * 10, y: y + (Math.random() - 0.5) * 10, v }], colorFor(id, snakeInfo(stateRef.current, id).color), BOOST_DROP_LIFE_MS);
+    };
+    /** With friends: when my snake (or a bot I run) comes back after crashing (local ms). */
+    let backAt = 0;
+    const botBack = new Map<string, number>();
+    let lastDanger = 0;
     let lastFocus = { x: 0, y: 0 };
     let lastSweep = 0;
     const bots = new Map<string, { s: Snake; brain: BotBrain }>();
@@ -339,9 +430,74 @@ export default function ViboraGame({
     const bestSent = new Map<string, number>();
     let cam = { x: 0, y: 0, zoom: 0 };
     let dpr = 1;
+    /** The 2D canvas's resolution: lowered on slow devices, never under 1. */
+    let dprCap = Math.min(2, window.devicePixelRatio || 1);
+    let frameMs = 16;
+    let slowSince = 0;
+
+    // ---- The 3D view (loaded only when picked) ----
+    let scene3d: ViboraScene | null = null;
+    let canvas3d: HTMLCanvasElement | null = null;
+    let loading3d = false;
+    let failed3d = false;
+    let q3 = "";
+    let since3d = 0;
+    let stopped = false;
+    const drop3d = () => {
+      scene3d?.dispose();
+      scene3d = null;
+      canvas3d?.remove();
+      canvas3d = null;
+    };
+    /** Keeps the 3D scene in step with the picked view and quality; true when it draws this frame. */
+    const sync3d = (t: number): boolean => {
+      const want = viewRef.current === "3d" && !failed3d;
+      const q = qualityRef.current ?? "baja";
+      if (scene3d && (!want || q !== q3)) drop3d();
+      if (want && !scene3d && !loading3d) {
+        loading3d = true;
+        import("@/lib/vibora3d")
+          .then((m) => {
+            loading3d = false;
+            if (stopped || viewRef.current !== "3d") return;
+            try {
+              canvas3d = document.createElement("canvas");
+              canvas3d.className = "absolute inset-0 h-full w-full";
+              canvas.parentElement?.insertBefore(canvas3d, canvas);
+              scene3d = new m.ViboraScene(canvas3d, q === "alta" ? "alta" : "baja");
+              q3 = q;
+              since3d = performance.now();
+              slowSince = 0;
+            } catch (err) {
+              console.error(err);
+              drop3d();
+              failed3d = true;
+              fallbackRef.current("sin3d");
+            }
+          })
+          .catch((err) => {
+            console.error(err);
+            loading3d = false;
+            failed3d = true;
+          });
+      }
+      if (!scene3d || !want) return false;
+      // Too slow for a while (after the first seconds of loading): 2D.
+      if (frameMs > 38 && t - since3d > 4000) {
+        slowSince ||= t;
+        if (t - slowSince > 5000) {
+          failed3d = true;
+          drop3d();
+          fallbackRef.current("lento");
+          return false;
+        }
+      } else slowSince = 0;
+      return true;
+    };
+    let last3d = false;
 
     const fitCanvas = () => {
-      dpr = Math.min(2, window.devicePixelRatio || 1);
+      dpr = dprCap;
       const w = canvas.clientWidth;
       const h = canvas.clientHeight;
       if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
@@ -356,19 +512,26 @@ export default function ViboraGame({
       y: Math.round(s.y * 10) / 10,
       a: Math.round(s.a * 1000) / 1000,
       m: Math.round(s.mass * 10) / 10,
-      f: (s.boosting ? 1 : 0) | (s.burning ? 2 : 0),
+      f: (s.boosting ? 1 : 0) | (s.burning ? 2 : 0) | (now < (s.magnetUntil ?? 0) ? 4 : 0) | (now < (s.turboUntil ?? 0) ? 8 : 0),
       p: encodeBody(s),
       sh: s.shieldUntil,
       c,
       t: now,
     });
 
+    const st0 = stateRef.current;
+    const teams = !st0.online && st0.mode === "equipos";
+    /** In teams the body is the team's color. */
+    const colorFor = (id: string, own: string) => (teams ? TEAM_INFO[teamOf(stateRef.current, id)].color : own);
     const localView = (id: string, s: Snake, now: number): View => {
       const info = snakeInfo(stateRef.current, id);
       return {
         id,
         name: info.name,
-        color: info.color,
+        color: colorFor(id, info.color),
+        look: knownLook(info.look),
+        magnet: now < (s.magnetUntil ?? 0),
+        level: info.lv ?? 0,
         body: bodyOf(s),
         a: s.a,
         mass: s.mass,
@@ -379,40 +542,11 @@ export default function ViboraGame({
       };
     };
 
-    /** Announces a new cut (everyone) and sends its pieces flying to the cutter. */
-    const announce = (victim: string, cut: ViboraCut, views: View[]) => {
-      const st = stateRef.current;
-      const by = cut.by === myId ? "Tú" : snakeInfo(st, cut.by).name;
-      const who = victim === myId ? "a ti" : `a ${snakeInfo(st, victim).name}`;
-      const tone = cut.by === myId ? "good" : victim === myId ? "bad" : null;
-      const verb = cut.by === myId ? "le cortaste la cola" : "le cortó la cola";
-      const text = victim === myId ? `${by} te cortó la cola` : `${by} ${verb} ${who}`;
-      pendingFeed.push({ key: ++feedKey, text: `${text} · +${Math.floor(cut.gain)}`, tone, kind: "cut" });
-      const v = views.find((x) => x.id === victim);
-      if (!v) return;
-      let acc = 0;
-      for (let i = 2; i + 1 < v.body.length; i += 2) {
-        acc += Math.hypot(v.body[i] - v.body[i - 2], v.body[i + 1] - v.body[i - 1]);
-        if (acc < cut.keep || particles.length > 400) continue;
-        if ((i / 2) % 2) continue;
-        const a = Math.random() * Math.PI * 2;
-        const sp = 40 + Math.random() * 120;
-        particles.push({ x: v.body[i], y: v.body[i + 1], to: cut.by, color: v.color, life: 1, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp });
-      }
-    };
-
-    /** The part of a body past `keep` (the cut-off tail). */
-    const tailOf = (body: number[], keep: number) => {
-      let acc = 0;
-      for (let i = 2; i + 1 < body.length; i += 2) {
-        acc += Math.hypot(body[i] - body[i - 2], body[i + 1] - body[i - 1]);
-        if (acc >= keep) return body.slice(i);
-      }
-      return [];
-    };
-
-    /** A snake I run crashed (online): its remains fall and it's out. */
-    const crash = (id: string, s: Snake, by: string, now: number) => {
+    /**
+     * A snake I run crashed: its remains fall. Online that life is over; with
+     * friends it comes back small in a few seconds.
+     */
+    const crash = (id: string, s: Snake, by: string, now: number, t: number) => {
       const st = stateRef.current;
       const info = snakeInfo(st, id);
       const body = bodyOf(s);
@@ -423,13 +557,34 @@ export default function ViboraGame({
         const sp = 60 + Math.random() * 160;
         particles.push({ x: body[i], y: body[i + 1], to: null, color: info.color, life: 1, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp });
       }
-      if (id === myId) {
+      const online = st.online;
+      if (id === myId) cutFlash = t;
+      if (id === myId && !online) {
+        me = null;
+        backAt = t + RESPAWN_MS;
+        myPose.clear();
+        setCrashed({ by: by ? snakeInfo(st, by).name : "", best: 0, seconds: 0, cuts: 0, bestRank: 0, reward: null, backIn: RESPAWN_MS });
+        playSound("bad");
+      } else if (!online) {
+        bots.delete(id);
+        botBack.set(id, t + RESPAWN_MS);
+        clearPose(roomId, id);
+      } else if (id === myId) {
         const best = Math.floor(Math.max(life.best, s.mass));
         if (best >= 20) submitBest(id, info, best).catch(console.error);
+        const reward = settleLife(statsOf(now));
         me = null;
         out = true;
         myPose.clear();
-        setCrashed({ by: by ? snakeInfo(st, by).name : "", best, seconds: Math.round((now - life.start) / 1000), cuts: life.cuts, bestRank: life.rank });
+        setCrashed({
+          by: by ? snakeInfo(st, by).name : "",
+          best,
+          seconds: Math.round((now - life.start) / 1000),
+          cuts: life.cuts,
+          bestRank: life.rank,
+          reward,
+          backIn: 0,
+        });
         playSound("capture");
         playSound("end");
       } else {
@@ -443,9 +598,26 @@ export default function ViboraGame({
       raf = requestAnimationFrame(frame);
       const dt = Math.min(0.05, (t - last) / 1000);
       last = t;
+      frameMs = frameMs * 0.95 + dt * 1000 * 0.05;
+      // 2D on a slow device: fewer pixels before anything else.
+      if (!last3d && frameMs > 28 && dprCap > 1) {
+        slowSince ||= t;
+        if (t - slowSince > 3000) {
+          dprCap = Math.max(1, dprCap - 0.25);
+          slowSince = 0;
+        }
+      } else if (!last3d) slowSince = 0;
       const st = stateRef.current;
       if (st.gameNo !== gameNo) return;
       const now = serverNow();
+      radius = arenaRadiusAt(st, now);
+      if (st.maxRadius !== fieldR || st.pellets !== pelletCount) {
+        fieldR = st.maxRadius;
+        pelletCount = st.pellets;
+        powerTotal = powerCount(fieldR);
+        cache.length = 0;
+        powerCache.length = 0;
+      }
       const open = st.online || now < st.endsAt;
       const live = st.status === "playing" && now >= st.startedAt && open;
       const running = st.status === "playing" && open;
@@ -464,12 +636,15 @@ export default function ViboraGame({
           decoded.set(id, d);
         }
         // Moved on a bit from the last pose, so it doesn't stutter.
-        const ahead = (Math.min(250, t - d.at) / 1000) * (p.f & 1 ? BOOST_SPEED : SPEED);
+        const ahead = (Math.min(250, t - d.at) / 1000) * (p.f & 8 ? BOOST_SPEED * 1.08 : p.f & 1 ? BOOST_SPEED : SPEED);
         const info = snakeInfo(st, id);
         views.push({
           id,
           name: info.name,
-          color: info.color,
+          color: colorFor(id, info.color),
+          look: knownLook(info.look),
+          magnet: !!(p.f & 4),
+          level: info.lv ?? 0,
           body: [p.x + Math.cos(p.a) * ahead, p.y + Math.sin(p.a) * ahead, p.x, p.y, ...d.body],
           a: p.a,
           mass: p.m,
@@ -481,12 +656,12 @@ export default function ViboraGame({
       }
 
       // ---- My snake ----
-      if (!me && running && st.players[myId] && (!out || respawnRef.current)) {
+      if (!me && running && st.players[myId] && (!out || respawnRef.current) && t >= backAt) {
         me = spawnSnake(radius, views.map((v) => ({ x: v.body[0], y: v.body[1] })), now);
-        applied.set(myId, cuts[myId]?.n ?? 0);
         out = false;
         respawnRef.current = false;
-        life = { start: now, best: me.mass, cuts: 0, rank: 0 };
+        backAt = 0;
+        life = { start: now, best: me.mass, cuts: 0, rank: 0, powers: 0, food: 0, leader: false, boostS: 0 };
         setCrashed(null);
         cam = { x: me.x, y: me.y, zoom: cam.zoom };
       }
@@ -495,12 +670,17 @@ export default function ViboraGame({
         let target: number | null = null;
         if (c.left || c.right) target = me.a + (c.right ? 1.2 : 0) - (c.left ? 1.2 : 0);
         else if (c.joy || (c.joyAngle !== null && !c.mouse)) target = c.joyAngle;
-        else if (c.mouse) {
+        else if (c.mouse && last3d && scene3d) {
+          const at = scene3d.screenToWorld(c.mouse.x, c.mouse.y);
+          if (at && Math.hypot(at.x - me.x, at.y - me.y) > 6) target = Math.atan2(at.y - me.y, at.x - me.x);
+        } else if (c.mouse) {
           const sx = (me.x - cam.x) * cam.zoom + w / 2;
           const sy = (me.y - cam.y) * cam.zoom + h / 2;
           if (Math.hypot(c.mouse.x - sx, c.mouse.y - sy) > 6) target = Math.atan2(c.mouse.y - sy, c.mouse.x - sx);
         }
-        stepSnake(me, target, c.mouseBoost || c.keyBoost || c.buttonBoost, dt, radius);
+        stepSnake(me, target, c.mouseBoost || c.keyBoost || c.buttonBoost, dt, radius, now < (me.turboUntil ?? 0));
+        boostTrail(myId, me, now < (me.turboUntil ?? 0), dt, t);
+        if (me.boosting) life.boostS += dt;
         look = target ?? me.a;
       }
 
@@ -510,16 +690,26 @@ export default function ViboraGame({
       const botHost = loaded && people[0] === myId && running;
       if (botHost) {
         for (const id of Object.keys(st.bots)) {
-          if (bots.has(id) || gone.has(id)) continue;
+          if (bots.has(id) || gone.has(id) || t < (botBack.get(id) ?? 0)) continue;
           const p = poses[id];
-          const fromPose = p && p.g === gameNo;
+          const fromPose = p && p.g === gameNo && !botBack.has(id);
+          botBack.delete(id);
           const s = fromPose ? snakeFromPose(p) : spawnSnake(radius, views.map((v) => ({ x: v.body[0], y: v.body[1] })), now);
-          applied.set(id, fromPose ? p.c : (cuts[id]?.n ?? 0));
           bots.set(id, { s, brain: newBrain(id) });
           const at = views.findIndex((v) => v.id === id);
           if (at >= 0) views.splice(at, 1);
         }
         for (const id of [...bots.keys()]) if (!st.bots[id]) bots.delete(id);
+        // The arena follows how many snakes there are (people here + bots).
+        if (st.online && !upgraded && st.maxRadius < arenaRadius(MAX_SNAKES)) {
+          upgraded = true;
+          upgradeWorld(roomId).catch(console.error);
+        }
+        if (t > nextResize) {
+          nextResize = t + 4000;
+          const snakes = people.filter((id) => st.players[id]).length + Object.keys(st.bots).length;
+          resizeArena(roomId, Math.max(4, snakes)).catch(console.error);
+        }
         // Online, bots come and go like people, keeping the world lively.
         if (st.online && t > nextCrowd) {
           nextCrowd = t + 6000 + Math.random() * 14000;
@@ -548,34 +738,21 @@ export default function ViboraGame({
 
       if (live && bots.size) {
         const near: Pellet[] = [];
-        for (let i = 0; i < pelletCount; i++) near.push(pellet(i));
+        for (let i = 0; i < pelletCount; i++) {
+          const p = pellet(i);
+          if (onMap(p.d)) near.push(p);
+        }
+        // Bots go for power-ups like for a big pellet, and love remains.
+        for (let i = 0; i < powerTotal; i++) {
+          const q = power(i);
+          if (onMap(q.d)) near.push({ x: q.x, y: q.y, v: 8, hue: 0 });
+        }
+        for (const d of Object.values(drops)) if (now - d.at < dropLife(d)) near.push({ x: d.x, y: d.y, v: d.v * 1.6, hue: 0 });
         const others: BotView[] = views.map((v) => ({ id: v.id, body: v.body, mass: v.mass, r: v.r, shielded: v.shielded }));
         for (const [id, b] of bots) {
           thinkBot(b.s, b.brain, id, others, near, radius, t);
-          stepSnake(b.s, b.brain.target, b.brain.boost, dt, radius);
-        }
-      }
-
-      // ---- Cuts I have to apply ----
-      if (cutsLoaded) {
-        const mine: [string, Snake][] = [...(me ? [[myId, me] as [string, Snake]] : []), ...[...bots].map(([id, b]) => [id, b.s] as [string, Snake])];
-        for (const [id, s] of mine) {
-          const cut = cuts[id];
-          if (!cut || cut.n <= (applied.get(id) ?? 0)) continue;
-          applied.set(id, cut.n);
-          const before = s.mass;
-          applyCut(s, cut.keep);
-          s.shieldUntil = Math.max(s.shieldUntil, cut.at + CUT_COOLDOWN_MS);
-          if (id === myId) {
-            popups.push({ x: s.x, y: s.y, text: `-${Math.floor(before - s.mass)}`, color: "#fda4af", life: 1 });
-            cutFlash = t;
-            playSound("bad");
-          }
-        }
-        for (const [victim, cut] of Object.entries(cuts)) {
-          if (cut.n <= (announced.get(victim) ?? 0)) continue;
-          announced.set(victim, cut.n);
-          announce(victim, cut, views);
+          stepSnake(b.s, b.brain.target, b.brain.boost, dt, radius, now < (b.s.turboUntil ?? 0));
+          boostTrail(id, b.s, now < (b.s.turboUntil ?? 0), dt, t);
         }
       }
 
@@ -584,89 +761,98 @@ export default function ViboraGame({
           if (d.n <= (crashSeen.get(id) ?? 0)) continue;
           crashSeen.set(id, d.n);
           if (id === myId) continue;
-          const text = !d.by ? `${d.name} chocó contra el borde` : d.by === myId ? `${d.name} chocó contra ti` : `${d.name} chocó contra ${d.byName}`;
+          const text = !d.by ? `${d.name} chocó contra el borde` : d.by === myId ? `¡${d.name} chocó contra ti!` : `${d.name} chocó contra ${d.byName}`;
           pendingFeed.push({ key: ++feedKey, text, tone: d.by === myId ? "good" : null, kind: "crash" });
+          if (d.by === myId && me) {
+            life.cuts++;
+            popups.push({ x: me.x, y: me.y, text: "¡Eliminado!", color: "#bef264", life: 1 });
+            playSound("capture");
+            playSound("good");
+          }
         }
       }
 
-      // ---- Crashes (online): the edge, or a head into a head or neck ----
-      if (live && st.online) {
+      // ---- Crashes: a head into another body (teammates pass through), or online the edge ----
+      if (live) {
         for (const [id, s] of runnersNow()) {
           if (now < s.shieldUntil) continue;
-          if (s.burning) {
-            crash(id, s, "", now);
+          if (s.burning && st.online) {
+            crash(id, s, "", now, t);
             continue;
           }
           const r = radiusOf(s.mass);
-          const hit = views.find((v) => v.id !== id && !v.shielded && findCrash(s.x, s.y, r, s.mass, v));
-          if (hit) crash(id, s, hit.id, now);
+          const hit = views.find(
+            (v) => v.id !== id && !v.shielded && !(teams && teamOf(st, v.id) === teamOf(st, id)) && findCrash(s.x, s.y, r, s.mass, v)
+          );
+          if (hit) crash(id, s, hit.id, now, t);
         }
         if (me) life.best = Math.max(life.best, me.mass);
       }
 
-      // ---- Eating and cutting, for the snakes I run ----
+      // ---- Eating, for the snakes I run ----
       if (live) {
         for (const [id, s] of runnersNow()) {
           const r = radiusOf(s.mass);
+          const mag = now < (s.magnetUntil ?? 0) ? MAGNET_REACH : 1;
+          const box = 80 * mag;
+          /** Food eaten: mass, my stats, a crumb flying into the mouth and a sound. */
+          const ate = (x: number, y: number, v: number, color: string) => {
+            s.mass += v;
+            if (id !== myId) return;
+            life.food += v;
+            lastEat = performance.now();
+            if (mag > 1 && particles.length < 500) particles.push({ x, y, to: myId, color, life: 1, vx: 0, vy: 0 });
+            if (performance.now() - lastEatSound > 90) {
+              lastEatSound = performance.now();
+              playSound("flip");
+            }
+          };
           for (const [key, d] of Object.entries(drops)) {
-            if (eating.has(key) || now - d.at > DROP_LIFE_MS) continue;
-            if (Math.abs(d.x - s.x) > 80 || Math.abs(d.y - s.y) > 80) continue;
-            if (Math.hypot(d.x - s.x, d.y - s.y) > eatReach(r, d.v)) continue;
+            if (eating.has(key) || now - d.at > dropLife(d)) continue;
+            if (Math.abs(d.x - s.x) > box || Math.abs(d.y - s.y) > box) continue;
+            if (Math.hypot(d.x - s.x, d.y - s.y) > eatReach(r, d.v) * mag) continue;
             eating.add(key);
             eatDrop(roomId, key)
-              .then((ok) => {
-                if (!ok) return;
-                s.mass += d.v;
-                if (id === myId && performance.now() - lastEatSound > 90) {
-                  lastEatSound = performance.now();
-                  playSound("flip");
-                }
-              })
+              .then((ok) => ok && ate(d.x, d.y, d.v, d.c))
               .catch(console.error);
           }
           for (let i = 0; i < pelletCount; i++) {
             const p = pellet(i);
-            if (Math.abs(p.x - s.x) > 60 || Math.abs(p.y - s.y) > 60) continue;
-            if (Math.hypot(p.x - s.x, p.y - s.y) > eatReach(r, p.v)) continue;
+            if (Math.abs(p.x - s.x) > box || Math.abs(p.y - s.y) > box || !onMap(p.d)) continue;
+            if (Math.hypot(p.x - s.x, p.y - s.y) > eatReach(r, p.v) * mag) continue;
             const k = `${i}:${p.gen}`;
             if (eating.has(k)) continue;
             eating.add(k);
             eatPellet(roomId, gameNo, i, p.gen)
-              .then((ok) => {
-                if (!ok) return;
-                s.mass += p.v;
-                if (id === myId && performance.now() - lastEatSound > 90) {
-                  lastEatSound = performance.now();
-                  playSound("flip");
-                }
-              })
+              .then((ok) => ok && ate(p.x, p.y, p.v, `hsl(${p.hue},100%,65%)`))
               .catch(console.error);
           }
-          for (const v of views) {
-            if (v.id === id || v.shielded || cutting.has(v.id)) continue;
-            const prev = cuts[v.id];
-            if (prev && now - prev.at < CUT_COOLDOWN_MS) continue;
-            const keep = findCut(s.x, s.y, r, v.body, v.r, v.mass);
-            if (keep === null) continue;
-            const gain = Math.max(1, v.mass - massForLength(keep));
-            // Online the cutter eats half at once; the rest falls for anyone.
-            const eatNow = st.online ? Math.ceil(gain * (1 - CUT_DROP_SHARE)) : gain;
-            const tail = st.online ? tailOf(v.body, keep) : [];
-            cutting.add(v.id);
-            cutSnake(roomId, gameNo, v.id, id, keep, eatNow)
+          for (let i = 0; i < powerTotal; i++) {
+            const q = power(i);
+            if (Math.abs(q.x - s.x) > 60 || Math.abs(q.y - s.y) > 60 || !onMap(q.d)) continue;
+            if (Math.hypot(q.x - s.x, q.y - s.y) > powerReach(r)) continue;
+            const k = `p${i}:${q.gen}`;
+            if (eating.has(k)) continue;
+            eating.add(k);
+            const kind: PowerKind = q.kind;
+            eatPower(roomId, gameNo, i, q.gen)
               .then((ok) => {
                 if (!ok) return;
-                s.mass += eatNow;
-                if (st.online) dropRemains(roomId, spreadDrops(tail, gain - eatNow, 16), v.color);
-                if (id === myId) {
-                  life.cuts++;
-                  popups.push({ x: s.x, y: s.y, text: `+${eatNow}`, color: "#bef264", life: 1 });
-                  playSound("capture");
-                  playSound("good");
+                const until = serverNow() + POWERS[kind].ms;
+                if (kind === "iman") s.magnetUntil = until;
+                else if (kind === "escudo") s.shieldUntil = Math.max(s.shieldUntil, until);
+                else if (kind === "turbo") s.turboUntil = until;
+                else s.mass += STAR_MASS;
+                if (id !== myId) return;
+                life.powers++;
+                popups.push({ x: s.x, y: s.y, text: kind === "estrella" ? `+${STAR_MASS}` : POWERS[kind].label, color: POWERS[kind].color, life: 1 });
+                for (let k2 = 0; k2 < 14; k2++) {
+                  const ang = (k2 / 14) * Math.PI * 2;
+                  particles.push({ x: q.x, y: q.y, to: null, color: POWERS[kind].color, life: 0.8, vx: Math.cos(ang) * 180, vy: Math.sin(ang) * 180 });
                 }
+                playSound("good");
               })
-              .catch(console.error)
-              .finally(() => setTimeout(() => cutting.delete(v.id), 400));
+              .catch(console.error);
           }
         }
       }
@@ -674,10 +860,10 @@ export default function ViboraGame({
       // ---- Publish ----
       if (running && t - lastPose > POSE_EVERY_MS) {
         lastPose = t;
-        if (me) myPose.send(poseOf(me, applied.get(myId) ?? 0, now));
+        if (me) myPose.send(poseOf(me, 0, now));
         if (bots.size) {
           const out: Record<string, ViboraPose> = {};
-          for (const [id, b] of bots) out[id] = poseOf(b.s, applied.get(id) ?? 0, now);
+          for (const [id, b] of bots) out[id] = poseOf(b.s, 0, now);
           sendBotPoses(roomId, out);
         }
       }
@@ -686,7 +872,7 @@ export default function ViboraGame({
       // Remains nobody ate go away (the bot host sweeps them).
       if (botHost && t - lastSweep > 10_000) {
         lastSweep = t;
-        clearDrops(roomId, Object.keys(drops).filter((k) => now - drops[k].at > DROP_LIFE_MS));
+        clearDrops(roomId, Object.keys(drops).filter((k) => now - drops[k].at > dropLife(drops[k])));
       }
 
       // ---- Today's top (online) ----
@@ -700,6 +886,7 @@ export default function ViboraGame({
         }
       }
 
+      if (!st.online && me && now >= st.endsAt) lastMatch = { key: `${roomId}:${gameNo}`, stats: statsOf(now) };
       if (!st.online && st.status === "playing" && now > st.endsAt + CLOSE_GRACE_MS && t - closeTried > 3000) {
         closeTried = t;
         const sizes: Record<string, number> = {};
@@ -728,51 +915,27 @@ export default function ViboraGame({
       cam.zoom += (zoomGoal - cam.zoom) * Math.min(1, dt * 1.5);
       const z = cam.zoom;
 
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      ctx.fillStyle = "#05040a";
-      ctx.fillRect(0, 0, w, h);
-      ctx.save();
-      ctx.translate(w / 2, h / 2);
-      ctx.scale(z, z);
-      ctx.translate(-cam.x, -cam.y);
-      painter.arena(radius, t, st.online);
-
-      const halfW = w / 2 / z + 40;
-      const halfH = h / 2 / z + 40;
-      for (let i = 0; i < pelletCount; i++) {
-        const p = pellet(i);
-        if (Math.abs(p.x - cam.x) > halfW || Math.abs(p.y - cam.y) > halfH) continue;
-        if (eating.has(`${i}:${p.gen}`)) continue;
-        painter.pellet(p.x, p.y, p.v, p.hue, p.born ? Math.min(1, (t - p.born) / 400) : 1, t, i);
-      }
-      for (const [key, d] of Object.entries(drops)) {
-        const age = now - d.at;
-        if (age > DROP_LIFE_MS || eating.has(key)) continue;
-        if (Math.abs(d.x - cam.x) > halfW || Math.abs(d.y - cam.y) > halfH) continue;
-        painter.drop(d.x, d.y, d.v, d.c, Math.min(1, (DROP_LIFE_MS - age) / 6000), t);
-      }
-
-      // Snakes: the small ones under, mine on top. Online, the hard part of
-      // a snake near my head lights up red: that's what you must not hit.
+      // Online, the hard part of a snake near my head lights up red: that's what you must not hit.
       const leader = views.reduce<View | null>((a, v) => (!a || v.mass > a.mass ? v : a), null);
       const order = [...views].sort((a, b) => (a.id === myId ? 1 : b.id === myId ? -1 : a.mass - b.mass));
-      for (const v of order) {
-        const b = v.body;
-        if (Math.abs(b[0] - cam.x) > halfW + lengthGuess(v) || Math.abs(b[1] - cam.y) > halfH + lengthGuess(v)) continue;
-        let danger = 0;
-        if (st.online && me && v.id !== myId && !v.shielded) {
-          danger = Math.max(0, Math.min(1, (430 - Math.hypot(b[0] - me.x, b[1] - me.y)) / 260));
+      const dangerOf = (v: View) =>
+        st.online && me && v.id !== myId && !v.shielded ? Math.max(0, Math.min(1, (430 - Math.hypot(v.body[0] - me.x, v.body[1] - me.y)) / 260)) : 0;
+      if (Math.max(0, ...views.map(dangerOf)) > 0.75) lastDanger = t;
+      const moodOf = (v: View): Mood => {
+        if (v.id === myId) {
+          if (t - cutFlash < 700) return "dolor";
+          if (t - lastDanger < 500 || v.burning) return "susto";
+          if (performance.now() - lastEat < 300) return "feliz";
         }
-        painter.snake(v, t, odometer.get(v.id)?.d ?? 0, danger, v.id === myId ? look : v.a);
-      }
+        return v.boosting ? "turbo" : "normal";
+      };
       // Edge sparks.
       for (const v of views) {
         if (!v.burning || Math.random() > 0.6) continue;
         const a = Math.random() * Math.PI * 2;
         particles.push({ x: v.body[0], y: v.body[1], to: null, color: "#fb7185", life: 0.6, vx: Math.cos(a) * 160, vy: Math.sin(a) * 160 });
       }
-      // Pieces of a cut flying to whoever ate them, and crash debris.
-      ctx.globalCompositeOperation = "lighter";
+      // Particles and popups move the same in both views.
       for (let i = particles.length - 1; i >= 0; i--) {
         const p = particles[i];
         const target = p.to ? views.find((v) => v.id === p.to) : null;
@@ -791,26 +954,141 @@ export default function ViboraGame({
         }
         p.x += p.vx * dt;
         p.y += p.vy * dt;
-        if (p.life <= 0) {
-          particles.splice(i, 1);
-          continue;
-        }
-        ctx.globalAlpha = Math.min(1, p.life * 1.5);
-        ctx.fillStyle = p.color;
-        ctx.beginPath();
-        ctx.arc(p.x, p.y, p.to ? 5 : 3.5, 0, Math.PI * 2);
-        ctx.fill();
+        if (p.life <= 0) particles.splice(i, 1);
       }
-      ctx.globalCompositeOperation = "source-over";
-      ctx.globalAlpha = 1;
-      for (const v of views) if (v.id !== myId) painter.nameTag(v, z, v.id === leader?.id && views.length > 1);
       for (let i = popups.length - 1; i >= 0; i--) {
-        const p = popups[i];
-        p.life -= dt * 0.8;
-        if (p.life <= 0) popups.splice(i, 1);
-        else painter.popup(p.x, p.y, p.text, p.color, p.life, z);
+        popups[i].life -= dt * 0.8;
+        if (popups[i].life <= 0) popups.splice(i, 1);
       }
-      ctx.restore();
+
+      const use3d = sync3d(t);
+      last3d = use3d;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      if (use3d && scene3d) {
+        // ---- 3D: the scene, then tags, popups and particles over it ----
+        const s3 = scene3d;
+        s3.setArena(radius, seed);
+        s3.setCamera(cam.x, cam.y, z, w, h, Math.min(qualityRef.current === "alta" ? 1.5 : 1, window.devicePixelRatio || 1));
+        const bb = s3.bounds();
+        const inView = (x: number, y: number, m = 0) => x > bb.minX - m && x < bb.maxX + m && y > bb.minY - m && y < bb.maxY + m;
+        const world: World3D = { snakes: [], pellets: [], drops: [], powers: [], deadly: st.online };
+        for (const v of order) {
+          if (!inView(v.body[0], v.body[1], lengthGuess(v))) continue;
+          world.snakes.push({
+            id: v.id,
+            color: v.color,
+            body: v.body,
+            a: v.a,
+            r: v.r,
+            look: v.look,
+            mood: moodOf(v),
+            lookAt: v.id === myId ? look : v.a,
+            shielded: v.shielded,
+            boosting: v.boosting,
+            magnet: v.magnet,
+            danger: dangerOf(v),
+            odo: odometer.get(v.id)?.d ?? 0,
+          });
+        }
+        for (let i = 0; i < pelletCount; i++) {
+          const p = pellet(i);
+          if (!onMap(p.d) || !inView(p.x, p.y) || eating.has(`${i}:${p.gen}`)) continue;
+          world.pellets.push({ x: p.x, y: p.y, v: p.v, hue: p.hue, grow: p.born ? Math.min(1, (t - p.born) / 400) : 1, i });
+        }
+        for (let i = 0; i < powerTotal; i++) {
+          const q = power(i);
+          if (!onMap(q.d) || !inView(q.x, q.y) || eating.has(`p${i}:${q.gen}`)) continue;
+          world.powers.push({ x: q.x, y: q.y, kind: q.kind, i, grow: q.born ? Math.min(1, (t - q.born) / 400) : 1 });
+        }
+        for (const [key, d] of Object.entries(drops)) {
+          const age = now - d.at;
+          if (age > dropLife(d) || eating.has(key) || !inView(d.x, d.y)) continue;
+          world.drops.push({ x: d.x, y: d.y, v: d.v, c: d.c, alpha: Math.min(1, (dropLife(d) - age) / 6000) });
+        }
+        s3.render(world, t);
+        ctx.clearRect(0, 0, w, h);
+        const k = s3.scaleAt(cam.x, cam.y);
+        ctx.globalCompositeOperation = "lighter";
+        for (const p of particles) {
+          const at = s3.project(p.x, p.y, 10);
+          ctx.globalAlpha = Math.min(1, p.life * 1.5);
+          ctx.fillStyle = p.color;
+          ctx.beginPath();
+          ctx.arc(at.x, at.y, (p.to ? 5 : 3.5) * k, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.globalCompositeOperation = "source-over";
+        ctx.globalAlpha = 1;
+        for (const v of world.snakes) {
+          if (v.id === myId) continue;
+          const full = views.find((x) => x.id === v.id)!;
+          const at = s3.project(v.body[0], v.body[1], v.r * 2.2);
+          painter.nameTag({ ...full, body: [at.x, at.y], r: v.r * k * 0.6 }, 1, v.id === leader?.id && views.length > 1, full.level, teams ? TEAM_INFO[teamOf(st, v.id)].color : undefined);
+        }
+        for (const p of popups) {
+          const at = s3.project(p.x, p.y, 20);
+          painter.popup(at.x, at.y, p.text, p.color, p.life, 1);
+        }
+      } else {
+        ctx.fillStyle = "#05040a";
+        ctx.fillRect(0, 0, w, h);
+        ctx.save();
+        ctx.translate(w / 2, h / 2);
+        ctx.scale(z, z);
+        ctx.translate(-cam.x, -cam.y);
+        painter.arena(radius, t, st.online);
+
+        const halfW = w / 2 / z + 40;
+        const halfH = h / 2 / z + 40;
+        for (let i = 0; i < pelletCount; i++) {
+          const p = pellet(i);
+          if (!onMap(p.d) || Math.abs(p.x - cam.x) > halfW || Math.abs(p.y - cam.y) > halfH) continue;
+          if (eating.has(`${i}:${p.gen}`)) continue;
+          painter.pellet(p.x, p.y, p.v, p.hue, p.born ? Math.min(1, (t - p.born) / 400) : 1, t, i);
+        }
+        for (let i = 0; i < powerTotal; i++) {
+          const q = power(i);
+          if (!onMap(q.d) || Math.abs(q.x - cam.x) > halfW || Math.abs(q.y - cam.y) > halfH) continue;
+          if (eating.has(`p${i}:${q.gen}`)) continue;
+          if (q.born && t - q.born < 400) {
+            ctx.save();
+            ctx.translate(q.x, q.y);
+            const k = (t - q.born) / 400;
+            ctx.scale(k, k);
+            ctx.translate(-q.x, -q.y);
+            painter.power(q.x, q.y, q.kind, t, i);
+            ctx.restore();
+          } else painter.power(q.x, q.y, q.kind, t, i);
+        }
+        for (const [key, d] of Object.entries(drops)) {
+          const age = now - d.at;
+          if (age > dropLife(d) || eating.has(key)) continue;
+          if (Math.abs(d.x - cam.x) > halfW || Math.abs(d.y - cam.y) > halfH) continue;
+          painter.drop(d.x, d.y, d.v, d.c, Math.min(1, (dropLife(d) - age) / 6000), t);
+        }
+
+        // Snakes: the small ones under, mine on top.
+        for (const v of order) {
+          const b = v.body;
+          if (Math.abs(b[0] - cam.x) > halfW + lengthGuess(v) || Math.abs(b[1] - cam.y) > halfH + lengthGuess(v)) continue;
+          painter.snake(v, t, odometer.get(v.id)?.d ?? 0, dangerOf(v), v.id === myId ? look : v.a, moodOf(v));
+        }
+        // Crumbs flying into a mouth, and crash debris.
+        ctx.globalCompositeOperation = "lighter";
+        for (const p of particles) {
+          ctx.globalAlpha = Math.min(1, p.life * 1.5);
+          ctx.fillStyle = p.color;
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, p.to ? 5 : 3.5, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.globalCompositeOperation = "source-over";
+        ctx.globalAlpha = 1;
+        for (const v of views)
+          if (v.id !== myId) painter.nameTag(v, z, v.id === leader?.id && views.length > 1, v.level, teams ? TEAM_INFO[teamOf(st, v.id)].color : undefined);
+        for (const p of popups) painter.popup(p.x, p.y, p.text, p.color, p.life, z);
+        ctx.restore();
+      }
 
       // Screen space: vignette (red near the edge), minimap, joystick.
       const edgeNear = me ? Math.max(0, Math.min(1, (Math.hypot(me.x, me.y) - (radius - 320)) / 300)) : 0;
@@ -840,6 +1118,19 @@ export default function ViboraGame({
         const ranked = [...views].sort((a, b) => b.mass - a.mass);
         const rank = ranked.findIndex((v) => v.id === myId) + 1;
         if (rank && (!life.rank || rank < life.rank)) life.rank = rank;
+        if (rank === 1 && ranked.length > 1) life.leader = true;
+        const powers: HudData["powers"] = [];
+        if (me) {
+          for (const [kind, until] of [
+            ["iman", me.magnetUntil ?? 0],
+            ["escudo", me.shieldUntil],
+            ["turbo", me.turboUntil ?? 0],
+          ] as [PowerKind, number][]) {
+            if (until > now && (kind !== "escudo" || until - now > 0)) powers.push({ kind, left: Math.min(1, (until - now) / (POWERS[kind].ms || 1)) });
+          }
+        }
+        const teamSum = { red: 0, blue: 0 };
+        if (teams) for (const v of views) teamSum[teamOf(st, v.id)] += Math.floor(v.mass);
         setHud({
           mass: Math.floor(me?.mass ?? 0),
           rank,
@@ -851,8 +1142,12 @@ export default function ViboraGame({
           countdown: now < st.startedAt ? Math.ceil((st.startedAt - now) / 1000) : null,
           edge: edgeNear,
           hurt: t - cutFlash < 600,
-          boostReady: !!me && me.mass >= BOOST_MIN,
+          boostReady: !!me && (me.mass >= BOOST_MIN || now < (me.turboUntil ?? 0)),
           boosting: !!me?.boosting,
+          powers,
+          arena: st.radius < radius - 4 ? "achica" : st.radius > radius + 4 ? "crece" : null,
+          teams: teams ? teamSum : null,
+          myTeam: teams ? teamOf(st, myId) : null,
         });
         if (pendingFeed.length) {
           const add = pendingFeed;
@@ -867,10 +1162,12 @@ export default function ViboraGame({
 
     raf = requestAnimationFrame(frame);
     return () => {
+      stopped = true;
+      drop3d();
+      if (stateRef.current.online && me) settleLife(statsOf(serverNow()));
       cancelAnimationFrame(raf);
       unsubPoses();
       unsubFood();
-      unsubCuts();
       unsubCrashes();
       unsubDrops();
       myPose.close();
@@ -889,6 +1186,11 @@ export default function ViboraGame({
         crashed={crashed}
         touch={touch}
         hint={online && hint}
+        view={viewState.view ?? "2d"}
+        quality={viewState.quality}
+        notice={notice}
+        onToggleView={() => viewState.setView(viewState.view === "3d" ? "2d" : "3d")}
+        onToggleQuality={viewState.toggleQuality}
         onBoost={(on) => {
           controlsRef.current.buttonBoost = on;
         }}

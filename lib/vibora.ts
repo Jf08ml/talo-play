@@ -4,7 +4,8 @@ import { generateRoomCode, PLAYER_COLORS } from "./ids";
 import { makeSeed, seededShuffle } from "./random";
 import { serverNow } from "./serverTime";
 import { transactState } from "./transact";
-import { BOT_NAMES, CUT_COOLDOWN_MS, NET_SEG, SEG, arenaRadius, bodyOf, foodCount, type Snake } from "./viboraSim";
+import { BOT_NAMES, NET_SEG, SEG, arenaRadius, bodyOf, foodCount, type Snake } from "./viboraSim";
+import { botLook, type SnakeLook } from "./viboraProgress";
 
 /**
  * Viborita: snakes in a round arena, everyone at once, for a few minutes.
@@ -14,8 +15,9 @@ import { BOT_NAMES, CUT_COOLDOWN_MS, NET_SEG, SEG, arenaRadius, bodyOf, foodCoun
  *
  * - Pellets are seeded (`pelletAt`); `food/g{gameNo}/f{i}` counts how many
  *   times pellet i was eaten, and eating is a transaction on that count.
- * - A cut is a transaction on `cuts/g{gameNo}/{victim}` (`{n, keep, by, gain}`)
- *   by the cutter, who adds `gain`; the victim's runner trims to `keep`.
+ * - A crash (a head into another body, or online the edge) is reported by the
+ *   crashed snake's runner at `deaths/g{gameNo}/{id}` (`by` = whose body),
+ *   and its remains fall at `drops`.
  * - `state` only holds the match: the players, the extra snakes, the clock
  *   and, once any client closes it, the `final` sizes.
  *
@@ -24,39 +26,67 @@ import { BOT_NAMES, CUT_COOLDOWN_MS, NET_SEG, SEG, arenaRadius, bodyOf, foodCoun
  * `generateRoomCode` never makes) that never end, where the bot host lets
  * bots come and go so the map always has company, and a daily top
  * (`top/d{day}` in the first world) instead of a winner.
+ *
+ * A friends' room can be `equipos` (`meta.mode`): red vs blue, fixed at the
+ * start (`state.teams`), teammates pass through each other and the team with
+ * more total size wins (`winTeam`). Power-ups are eaten like pellets, at
+ * `food/g{gameNo}/p{i}`.
+ *
+ * The arena grows and shrinks with the snakes on it: `state.radius` is the
+ * size it's heading to, reached at `RESIZE_SPEED` from `radiusFrom` since
+ * `radiusAt` (server time), so every client works out the same edge
+ * (`arenaRadiusAt`). Pellets and power-ups are seeded over `maxRadius` and
+ * only the ones inside the current edge count, so the food grows with the map.
  */
 
 export const COUNTDOWN_MS = 3500;
 export const ONLINE_WORLDS = ["MUNDO1", "MUNDO2", "MUNDO3", "MUNDO4", "MUNDO5", "MUNDO6"];
 /** People per world before the next one opens. */
-export const ONLINE_MAX_PEOPLE = 10;
+export const ONLINE_MAX_PEOPLE = 20;
 /** Snakes the bot host aims for in a world, people included. */
-export const ONLINE_CROWD = [7, 12] as const;
-const ONLINE_SIZE = 14;
+export const ONLINE_CROWD = [10, 18] as const;
+/** The most snakes a map is laid out for (its pellet field). */
+export const MAX_SNAKES = 26;
+/** How fast the edge moves when the arena grows or shrinks (map units per second). */
+export const RESIZE_SPEED = 22;
+/** A change smaller than this isn't worth moving the edge for. */
+const RESIZE_STEP = 70;
 const TOP_SIZE = 10;
 /** After the clock, how long until any client closes the match. */
 export const CLOSE_GRACE_MS = 1200;
 export const MINUTE_OPTIONS = [2, 3, 5] as const;
 /** Snakes on the map: 0 = just the people in the room. */
-export const SNAKE_OPTIONS = [0, 6, 8, 10] as const;
+export const SNAKE_OPTIONS = [0, 6, 10, 15, 20] as const;
+
+export type ViboraMode = "todos" | "equipos";
+export type Team = "red" | "blue";
+export const TEAM_INFO: Record<Team, { label: string; color: string }> = {
+  red: { label: "Rojo", color: "#ef4444" },
+  blue: { label: "Azul", color: "#3b82f6" },
+};
 
 export interface ViboraMeta {
   game: "vibora";
   hostId?: string;
   minutes: number;
   snakes: number;
+  mode: ViboraMode;
   /** A public world (no host, no clock). */
   online: boolean;
   createdAt: number | object;
 }
 
-export type ViboraSettings = Pick<ViboraMeta, "minutes" | "snakes">;
+export type ViboraSettings = Pick<ViboraMeta, "minutes" | "snakes" | "mode">;
 
 export type ViboraStatus = "waiting" | "playing" | "finished";
 
 export interface ViboraPlayer {
   name: string;
   color: string;
+  /** Pattern, eyes and hat (absent = the default look). */
+  look?: SnakeLook;
+  /** Level, shown on the name tag. */
+  lv?: number;
 }
 
 export interface ViboraState {
@@ -67,7 +97,13 @@ export interface ViboraState {
   gameNo: number;
   startedAt: number;
   endsAt: number;
+  /** Where the edge is heading (see `arenaRadiusAt`). */
   radius: number;
+  /** The edge when it started moving there, and when (server time; 0 = already there). */
+  radiusFrom: number;
+  radiusAt: number;
+  /** The pellet field: pellets and power-ups are seeded over this radius. */
+  maxRadius: number;
   pellets: number;
   players: Record<string, ViboraPlayer>;
   /** The extra snakes of this match (ids `bot…`). */
@@ -76,6 +112,11 @@ export interface ViboraState {
   final: Record<string, number>;
   /** Matches won per id. */
   wins: Record<string, number>;
+  /** `equipos`: the match's mode and everyone's team (late joiners: `teamOf`). */
+  mode: ViboraMode;
+  teams: Record<string, Team>;
+  /** `equipos`: the team that won ("" = tie). */
+  winTeam: Team | "";
 }
 
 /** What each runner publishes about its snake. */
@@ -86,26 +127,16 @@ export interface ViboraPose {
   y: number;
   a: number;
   m: number;
-  /** Boosting (1) / burning on the edge (2), bit flags. */
+  /** Boosting (1) / burning on the edge (2) / magnet (4) / free turbo (8), bit flags. */
   f: number;
   /** Body points after the head, every NET_SEG: "x,y,x,y…". */
   p: string;
   /** Server time until which it can't be cut. */
   sh: number;
-  /** Last cut it applied (`cuts/…/n`). */
+  /** Unused (it was the last cut applied); kept so older clients read the pose. */
   c: number;
   /** Server time it was sent. */
   t: number;
-}
-
-export interface ViboraCut {
-  n: number;
-  /** Length the victim keeps. */
-  keep: number;
-  by: string;
-  gain: number;
-  /** Server time. */
-  at: number;
 }
 
 export function normalizeMeta(raw: Partial<ViboraMeta>): ViboraMeta {
@@ -114,6 +145,7 @@ export function normalizeMeta(raw: Partial<ViboraMeta>): ViboraMeta {
     hostId: raw.hostId,
     minutes: raw.minutes ?? 3,
     snakes: raw.snakes ?? 8,
+    mode: raw.mode === "equipos" ? "equipos" : "todos",
     online: raw.online ?? false,
     createdAt: raw.createdAt ?? 0,
   };
@@ -129,15 +161,75 @@ function normalizeState(raw: Partial<ViboraState> | null): ViboraState | null {
     startedAt: raw.startedAt ?? 0,
     endsAt: raw.endsAt ?? 0,
     radius: raw.radius ?? arenaRadius(4),
+    radiusFrom: raw.radiusFrom ?? raw.radius ?? arenaRadius(4),
+    radiusAt: raw.radiusAt ?? 0,
+    maxRadius: raw.maxRadius ?? raw.radius ?? arenaRadius(4),
     pellets: raw.pellets ?? foodCount(4),
     players: raw.players ?? {},
     bots: raw.bots ?? {},
     final: raw.final ?? {},
     wins: raw.wins ?? {},
+    mode: raw.mode === "equipos" ? "equipos" : "todos",
+    teams: raw.teams ?? {},
+    winTeam: raw.winTeam ?? "",
   };
 }
 
 export const isBot = (id: string) => id.startsWith("bot");
+
+/** The edge right now: moving from `radiusFrom` to `radius` at `RESIZE_SPEED`. */
+export function arenaRadiusAt(s: Pick<ViboraState, "radius" | "radiusFrom" | "radiusAt">, now: number): number {
+  if (!s.radiusAt || s.radiusFrom === s.radius) return s.radius;
+  const gone = (Math.max(0, now - s.radiusAt) / 1000) * RESIZE_SPEED;
+  const span = s.radius - s.radiusFrom;
+  return Math.abs(span) <= gone ? s.radius : s.radiusFrom + Math.sign(span) * gone;
+}
+
+/** The size for `snakes` snakes, within the pellet field. */
+export function radiusFor(s: Pick<ViboraState, "maxRadius">, snakes: number): number {
+  return Math.min(s.maxRadius - 40, arenaRadius(snakes));
+}
+
+/**
+ * The bot host moves the edge toward the size for the snakes there now
+ * (the first move starts from where the edge is at that moment).
+ */
+export function resizeArena(roomId: string, snakes: number) {
+  return mutate(roomId, (s) => {
+    if (s.status !== "playing") return null;
+    const target = Math.round(radiusFor(s, snakes));
+    if (Math.abs(target - s.radius) < RESIZE_STEP) return null;
+    const now = serverNow();
+    return { ...s, radiusFrom: Math.round(arenaRadiusAt(s, now)), radius: target, radiusAt: now };
+  });
+}
+
+/**
+ * A public world laid out before maps could grow: give it the big pellet
+ * field (its pellets move once).
+ */
+export function upgradeWorld(roomId: string) {
+  const maxRadius = arenaRadius(MAX_SNAKES);
+  return mutate(roomId, (s) =>
+    s.online && s.maxRadius < maxRadius ? { ...s, maxRadius, pellets: foodCount(MAX_SNAKES), radiusFrom: s.radius, radiusAt: 0 } : null
+  );
+}
+
+/** A snake's team in an `equipos` match (someone who came in later gets one from their id). */
+export function teamOf(state: Pick<ViboraState, "teams">, id: string): Team {
+  const t = state.teams[id];
+  if (t) return t;
+  let h = 0;
+  for (let i = 0; i < id.length; i++) h = (h * 31 + id.charCodeAt(i)) | 0;
+  return h & 1 ? "blue" : "red";
+}
+
+/** Total size per team. */
+export function teamTotals(state: ViboraState, sizes: Record<string, number>): Record<Team, number> {
+  const out: Record<Team, number> = { red: 0, blue: 0 };
+  for (const [id, m] of Object.entries(sizes)) out[teamOf(state, id)] += Math.floor(m);
+  return out;
+}
 
 /** Name and color of any snake of the match. */
 export function snakeInfo(state: ViboraState, id: string): ViboraPlayer {
@@ -188,7 +280,7 @@ export function subscribeVibora(roomId: string, cb: (state: ViboraState | null) 
 export function joinVibora(roomId: string, clientId: string, player: ViboraPlayer) {
   return mutate(roomId, (s) => {
     const known = s.players[clientId];
-    if (known?.name === player.name && known?.color === player.color) return null;
+    if (JSON.stringify(known ?? null) === JSON.stringify(player)) return null;
     return { ...s, players: { ...s.players, [clientId]: player } };
   });
 }
@@ -202,9 +294,21 @@ function newMatch(s: ViboraState, meta: ViboraSettings, connected: string[], gam
   const colors = seededShuffle([...PLAYER_COLORS, "#06b6d4", "#a3e635", "#f43f5e", "#d946ef"], seed + 1);
   const bots: Record<string, ViboraPlayer> = {};
   for (let i = 0; i < Math.max(0, meta.snakes - people.length); i++) {
-    bots[`bot${i}`] = { name: names[i % names.length], color: colors[i % colors.length] };
+    bots[`bot${i}`] = { name: names[i % names.length], color: colors[i % colors.length], look: botLook(seed + i * 977) };
   }
   const total = people.length + Object.keys(bots).length;
+  // Teams: people shuffled and alternated, then the bots fill the smaller side.
+  const teams: Record<string, Team> = {};
+  if (meta.mode === "equipos") {
+    let red = 0;
+    let blue = 0;
+    for (const id of [...seededShuffle(people, seed + 2), ...Object.keys(bots)]) {
+      const t: Team = red <= blue ? "red" : "blue";
+      teams[id] = t;
+      if (t === "red") red++;
+      else blue++;
+    }
+  }
   const startedAt = serverNow() + COUNTDOWN_MS;
   return {
     ...s,
@@ -214,9 +318,16 @@ function newMatch(s: ViboraState, meta: ViboraSettings, connected: string[], gam
     startedAt,
     endsAt: startedAt + meta.minutes * 60_000,
     radius: arenaRadius(total),
-    pellets: foodCount(total),
+    radiusFrom: arenaRadius(total),
+    radiusAt: 0,
+    // Room for everyone who might come in later (the map grows when they do).
+    maxRadius: arenaRadius(Math.max(total + 6, 12)),
+    pellets: foodCount(Math.max(total + 6, 12)),
     bots,
     final: {},
+    mode: meta.mode,
+    teams,
+    winTeam: "",
   };
 }
 
@@ -241,7 +352,7 @@ function clearOld(roomId: string, gameNo: number) {
   const patch: Record<string, null> = {};
   for (let g = Math.max(0, gameNo - 3); g < gameNo; g++) {
     patch[`${base(roomId)}/food/g${g}`] = null;
-    patch[`${base(roomId)}/cuts/g${g}`] = null;
+    patch[`${base(roomId)}/deaths/g${g}`] = null;
   }
   update(ref(getDb()), patch).catch(console.error);
 }
@@ -252,9 +363,15 @@ export function closeVibora(roomId: string, gameNo: number, sizes: Record<string
     if (s.status !== "playing" || s.gameNo !== gameNo || serverNow() < s.endsAt) return null;
     const final: Record<string, number> = {};
     for (const [id, m] of Object.entries(sizes)) final[id] = Math.floor(m);
+    const wins = { ...s.wins };
+    if (s.mode === "equipos") {
+      const totals = teamTotals(s, final);
+      const winTeam: Team | "" = totals.red > totals.blue ? "red" : totals.blue > totals.red ? "blue" : "";
+      if (winTeam) for (const id of Object.keys(final)) if (teamOf(s, id) === winTeam) wins[id] = (wins[id] ?? 0) + 1;
+      return { ...s, status: "finished", final, wins, winTeam };
+    }
     const best = Math.max(0, ...Object.values(final));
     const top = Object.keys(final).filter((id) => final[id] === best);
-    const wins = { ...s.wins };
     if (top.length === 1 && best > 0) wins[top[0]] = (wins[top[0]] ?? 0) + 1;
     return { ...s, status: "finished", final, wins };
   });
@@ -266,25 +383,19 @@ export function subscribeFood(roomId: string, gameNo: number, cb: (eaten: Record
   return onValue(ref(getDb(), `${base(roomId)}/food/g${gameNo}`), (snap) => cb(snap.val() ?? {}));
 }
 
-/** Eats pellet `i` in its `gen`-th life; resolves true if this client got it. */
-export async function eatPellet(roomId: string, gameNo: number, i: number, gen: number): Promise<boolean> {
-  const res = await runTransaction(ref(getDb(), `${base(roomId)}/food/g${gameNo}/f${i}`), (cur: number | null) =>
+/** Grabs power-up `i` in its `gen`-th life; resolves true if this client got it. */
+export async function eatPower(roomId: string, gameNo: number, i: number, gen: number): Promise<boolean> {
+  const res = await runTransaction(ref(getDb(), `${base(roomId)}/food/g${gameNo}/p${i}`), (cur: number | null) =>
     (cur ?? 0) === gen ? gen + 1 : undefined
   );
   return res.committed;
 }
 
-export function subscribeCuts(roomId: string, gameNo: number, cb: (cuts: Record<string, ViboraCut>) => void): Unsubscribe {
-  return onValue(ref(getDb(), `${base(roomId)}/cuts/g${gameNo}`), (snap) => cb(snap.val() ?? {}));
-}
-
-/** Cuts `victim` keeping `keep` of its length; resolves true if this cut counted. */
-export async function cutSnake(roomId: string, gameNo: number, victim: string, by: string, keep: number, gain: number): Promise<boolean> {
-  const res = await runTransaction(ref(getDb(), `${base(roomId)}/cuts/g${gameNo}/${victim}`), (cur: ViboraCut | null) => {
-    const now = serverNow();
-    if (cur && now - cur.at < CUT_COOLDOWN_MS) return undefined;
-    return { n: (cur?.n ?? 0) + 1, keep: Math.round(keep), by, gain, at: now };
-  });
+/** Eats pellet `i` in its `gen`-th life; resolves true if this client got it. */
+export async function eatPellet(roomId: string, gameNo: number, i: number, gen: number): Promise<boolean> {
+  const res = await runTransaction(ref(getDb(), `${base(roomId)}/food/g${gameNo}/f${i}`), (cur: number | null) =>
+    (cur ?? 0) === gen ? gen + 1 : undefined
+  );
   return res.committed;
 }
 
@@ -301,6 +412,11 @@ export function openPose(roomId: string, id: string) {
       remove(r).catch(console.error);
     },
   };
+}
+
+/** A bot's pose off the map (it crashed and comes back later). */
+export function clearPose(roomId: string, id: string) {
+  return remove(ref(getDb(), `${base(roomId)}/poses/${id}`)).catch(console.error);
 }
 
 /** The bot host's poses, in one write; they stay for the next bot host. */
@@ -332,8 +448,11 @@ async function ensureWorld(roomId: string) {
           gameNo: 0,
           startedAt: 0,
           endsAt: 0,
-          radius: arenaRadius(ONLINE_SIZE),
-          pellets: foodCount(ONLINE_SIZE),
+          radius: arenaRadius(ONLINE_CROWD[0]),
+          radiusFrom: arenaRadius(ONLINE_CROWD[0]),
+          radiusAt: 0,
+          maxRadius: arenaRadius(MAX_SNAKES),
+          pellets: foodCount(MAX_SNAKES),
         }
   );
 }
@@ -376,7 +495,11 @@ export function addOnlineBot(roomId: string, busyNames: string[]) {
     if (!free.length) return null;
     const colors = [...PLAYER_COLORS, "#06b6d4", "#a3e635", "#f43f5e", "#d946ef"];
     const id = `bot${Date.now().toString(36)}${Math.floor(Math.random() * 1296).toString(36)}`;
-    const bot = { name: free[Math.floor(Math.random() * free.length)], color: colors[Math.floor(Math.random() * colors.length)] };
+    const bot = {
+      name: free[Math.floor(Math.random() * free.length)],
+      color: colors[Math.floor(Math.random() * colors.length)],
+      look: botLook(Math.floor(Math.random() * 2 ** 31)),
+    };
     return { ...s, bots: { ...s.bots, [id]: bot } };
   });
 }
@@ -392,7 +515,6 @@ export async function removeOnlineBot(roomId: string, id: string) {
   if (res.committed) {
     await update(ref(getDb()), {
       [`${base(roomId)}/poses/${id}`]: null,
-      [`${base(roomId)}/cuts/g0/${id}`]: null,
     });
   }
 }
@@ -440,9 +562,15 @@ export function submitBest(id: string, player: ViboraPlayer, best: number) {
 
 /** Remains last this long on the floor. */
 export const DROP_LIFE_MS = 45_000;
-/** Share of a crashed snake that falls as remains, and of a cut tail. */
+/** A turbo leaves part of what it burns behind the tail, as food that lasts less. */
+export const BOOST_DROP_SHARE = 0.75;
+export const BOOST_DROP_LIFE_MS = 20_000;
+export const BOOST_DROP_EVERY_MS = 350;
+
+/** How long a remain stays on the floor. */
+export const dropLife = (d: Pick<ViboraDrop, "l">) => d.l ?? DROP_LIFE_MS;
+/** Share of a crashed snake that falls as remains. */
 export const CRASH_DROP_SHARE = 0.8;
-export const CUT_DROP_SHARE = 0.5;
 
 export interface ViboraDeath {
   n: number;
@@ -462,6 +590,8 @@ export interface ViboraDrop {
   /** The color of the snake it came from. */
   c: string;
   at: number;
+  /** Its life on the floor, if not `DROP_LIFE_MS` (a turbo trail). */
+  l?: number;
 }
 
 /** A snake's runner says it crashed. */
@@ -481,13 +611,13 @@ export function subscribeCrashes(roomId: string, gameNo: number, cb: (deaths: Re
 }
 
 /** Leaves remains on the floor, in one write. */
-export function dropRemains(roomId: string, drops: { x: number; y: number; v: number }[], color: string) {
+export function dropRemains(roomId: string, drops: { x: number; y: number; v: number }[], color: string, life?: number) {
   if (!drops.length) return Promise.resolve();
   const at = serverNow();
   const patch: Record<string, ViboraDrop> = {};
   for (const d of drops) {
     const key = push(ref(getDb(), `${base(roomId)}/drops`)).key!;
-    patch[`${base(roomId)}/drops/${key}`] = { x: Math.round(d.x), y: Math.round(d.y), v: d.v, c: color, at };
+    patch[`${base(roomId)}/drops/${key}`] = { x: Math.round(d.x), y: Math.round(d.y), v: d.v, c: color, at, ...(life ? { l: life } : {}) };
   }
   return update(ref(getDb()), patch).catch(console.error);
 }

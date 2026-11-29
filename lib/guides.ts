@@ -543,7 +543,8 @@ export const GUIDES: Record<GameId, Guide> = {
       {
         title: "En línea o con amigos",
         text: [
-          "«Jugar en línea» te mete en un mapa abierto con gente de todos lados. No hay tiempo: entras y sales cuando quieras, y el ranking de arriba muestra quién es más grande ahora. Los más grandes del día quedan en «Récords de hoy».",
+          "«Jugar en línea» te mete en un mapa abierto con gente de todos lados (hasta 20 personas por mapa). No hay tiempo: entras y sales cuando quieras, y el ranking de arriba muestra quién es más grande ahora. Los más grandes del día quedan en «Récords de hoy».",
+          "La arena crece cuando llegan más víboras y se achica cuando se van: si se está achicando, aléjate del borde.",
           "«Solo con amigos» arma una sala privada: eliges la duración y si quieres bots que completen el mapa. Cuando se acaba el tiempo, gana la víbora más larga.",
         ],
       },
@@ -551,36 +552,52 @@ export const GUIDES: Record<GameId, Guide> = {
         title: "Moverse",
         text: [
           "Tu víbora avanza sola. En el teléfono, apoya el dedo en cualquier parte y arrástralo hacia donde quieres ir; en la computadora, apunta con el mouse (o usa las flechas).",
-          "Mantén el botón del rayo, el click o la barra espaciadora para acelerar. Acelerar gasta puntos: úsalo para escapar o para cerrarle el paso a alguien.",
+          "Mantén el botón del rayo, el click, la barra espaciadora o la flecha ↑ para acelerar. Acelerar gasta puntos, y lo que gastas va quedando detrás de tu cola como comida que cualquiera puede comer: úsalo para escapar o para cerrarle el paso a alguien.",
+          "Con el botón «2D/3D» (debajo de las posiciones) eliges cómo se ve el mapa. El 2D es más liviano: si tu teléfono va lento, el juego pasa solo a 2D.",
         ],
       },
       { title: "Crecer", text: ["Cada bolita que comes te da puntos y te alarga. Las más grandes y brillantes valen más."] },
       {
-        title: "Cortar colas",
+        title: "Chocar",
         text: [
-          "Si tu cabeza choca el cuerpo de otra víbora, se lo cortas justo ahí: ella se queda con la parte de adelante y tú te comes los puntos de lo que cortaste.",
-          "La cabeza y el cuello no se pueden cortar, y una víbora recién cortada o recién aparecida tiene unos segundos de protección (se ve titilando).",
-          "A ti también te pueden cortar: cuanto más larga es tu cola, más fácil es que alguien se la cruce.",
+          "Los cuerpos son sólidos: si tu cabeza toca el cuerpo de otra víbora, chocas. Si dos cabezas chocan de frente, pierde la más chica.",
+          "Para ganar, crúzate delante de las demás (el turbo ayuda) o rodéalas con tu cuerpo para que no tengan salida. Una víbora larga es peligrosa: ¡no te metas en su círculo!",
+          "Cuando una víbora choca, su cuerpo queda en el piso como restos brillantes que cualquiera puede comer. Una víbora recién aparecida tiene unos segundos de protección (se ve titilando).",
         ],
       },
       {
         title: "Perder (en línea)",
         text: [
-          "En línea la cabeza y el cuello son duros: si tu cabeza choca contra la cabeza o el cuello de otra víbora, pierdes (si chocan de frente, pierde la más chica). Tocar el borde del mapa también te elimina.",
-          "Cuando una víbora pierde, su cuerpo queda en el piso como restos brillantes que cualquiera puede comer. Al cortar una cola en línea, te comes la mitad al instante y la otra mitad cae como restos: ¡apúrate antes de que te los roben!",
-          "Después de perder ves hasta dónde llegaste y puedes volver a empezar al toque.",
+          "En línea, chocar es perder esa vida, y tocar el borde del mapa también. Después ves hasta dónde llegaste y puedes volver a empezar al toque.",
         ],
       },
       {
         title: "Con amigos",
-        text: ["En la sala con amigos nadie pierde: el borde quema y te saca puntos mientras lo tocas, y al cortar te comes toda la cola. Cuando se acaba el tiempo, gana la más larga."],
+        text: [
+          "En la sala con amigos, si chocas vuelves a los pocos segundos, pero chica: lo que tenías queda en el piso para los demás. El borde no te elimina, solo te quema puntos mientras lo tocas. Cuando se acaba el tiempo, gana la más larga.",
+          "En el modo «Rojo contra azul» se juega en dos equipos: entre compañeros se atraviesan sin chocar, y gana el equipo que sume más largo al final.",
+        ],
+      },
+      {
+        title: "Poderes",
+        text: [
+          "En el mapa hay fichas redondas: pásales por encima para agarrarlas. Imán: te comes la comida desde más lejos. Escudo: por unos segundos no chocas con nada y los demás te atraviesan. Turbo gratis: aceleras sin gastar puntos. Estrella: +25 de largo al instante.",
+        ],
+      },
+      {
+        title: "Tu víbora",
+        text: [
+          "Cada vida (en línea) o partida (con amigos) te da experiencia por lo que creciste, las víboras que chocaron contra ti y los poderes que agarraste. Al subir de nivel desbloqueas diseños, ojos y cosas para la cabeza en «Personalizar». Solo cambian cómo se ve: no dan ventaja.",
+          "Cada día hay tres misiones nuevas que dan experiencia extra.",
+        ],
       },
     ],
     tips: [
-      "Cortar cerca de la cabeza se lleva casi toda la víbora.",
+      "Con el imán puesto, pasa por donde hay mucha comida o restos: te los comes sin tocarlos.",
       "En línea, una víbora grande puede cruzarte su cabeza por delante: ¡no le pegues de frente!",
-      "Si tu víbora es muy larga, enróscala para proteger la cola.",
-      "Acelera para cruzarte justo delante de otra víbora y cortarla antes de que se escape.",
+      "Si tu víbora es muy larga, rodea a otra más chica: cuando se cierre el círculo no tendrá salida.",
+      "Acelera para cruzarte justo delante de otra víbora: si no frena a tiempo, choca contra ti.",
+      "Cuando alguien grande choca, corre a comerte sus restos antes que los demás.",
     ],
   },
   tronco: {
