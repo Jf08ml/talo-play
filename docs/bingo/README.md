@@ -57,7 +57,7 @@ Bingo social de Talo, en `/bingo`. Gratis, sin dinero, sin apuestas ni azar paga
   - **Tres misiones al día**, opcionales y las mismas para todos ese día UTC, con un cambio gratis por día.
   - **Racha semanal**: alcanza con jugar un día por semana, y perder una semana no te quita nada.
   - **35 logros**, 4 secretos (se ven como «???»), con 10 estrellitas cada uno. Hitos que nunca se reinician.
-  - Con cuenta de Google se guarda en `bingoProgress/{uid}` (solo lo lee y escribe su dueño). Al iniciar sesión se une con el del dispositivo: gana la XP más alta y se suman las compras, estampas y logros. **Las reglas de esa ruta todavía no se desplegaron** (ver «Pendiente»).
+  - Con cuenta de Google se guarda en `bingoProgress/{uid}` (solo lo lee y escribe su dueño). Al iniciar sesión se une con el del dispositivo: gana la XP más alta y se suman las compras, estampas y logros. Las reglas de esa ruta se publicaron el 2026-11-28.
 - **Accesibilidad completa** (fase 4, `components/bingo/prefs.tsx`), en el lobby, en la sala de espera y en el botón de preferencias durante la partida:
   - **Alto contraste**: bordes más gruesos y sello negro con el número en amarillo.
   - **Modo daltónico**: cada columna lleva una figura (▲ ● ■ ◆ ★) además del color.
@@ -72,8 +72,9 @@ Bingo social de Talo, en `/bingo`. Gratis, sin dinero, sin apuestas ni azar paga
 
 ### Pendiente
 
-- **Desplegar las reglas de `bingoProgress/{uid}`** (`firebase deploy --only database`). Hasta entonces, el progreso de quien inicia sesión queda en el dispositivo y la subida a la cuenta falla en silencio.
 - **Peñas y regalos o intercambios entre amigos** (fase 4): necesitan datos compartidos y reglas nuevas en Firebase (que solo amigos confirmados puedan dar o recibir). Quedaron para el final y se consultan antes de publicar esas reglas.
+- **Pantalla grande con puntos y combos en vivo**: hoy la tele solo los muestra en el podio. Se pueden leer de las fotos de marcas (`marks/g{n}/{id}`).
+- **Modo TV** en la pantalla de Bingo, como en las demás pantallas grandes. Probablemente no haga falta (es HTML y SVG livianos); conviene probar primero en una smart TV real.
 - Límites honestos de la fase 3:
   - Bloquear es local: no usa los bloqueos de la cuenta, porque en la sala no se conoce la cuenta de los demás.
   - Las frases de las salas públicas son fijas: no hay chat filtrado con desconocidos.
@@ -89,7 +90,7 @@ Bingo social de Talo, en `/bingo`. Gratis, sin dinero, sin apuestas ni azar paga
   - **Sala en Fiesta con 2 cartones**: Ana en computadora, Beto en celular y 2 bots. Beto recargó y recuperó sus marcas. Al final los dos vieron el brindis y el panel de recompensas, y Beto también «¡Por un pelito!». Sin errores. Las salas de prueba se borraron.
 - **Fase 3**, con Puppeteer: sala con amigos de punta a punta (con reconexión), mundo público (con «Solo mirar» y rondas que se encadenan solas) y Fiesta presencial en 1920×1080. Las salas de prueba se borraron.
 - **No probado**:
-  - El progreso guardado en una cuenta de Google (las reglas no están desplegadas).
+  - El progreso guardado en una cuenta de Google de punta a punta (las reglas ya están publicadas).
   - El Desafío del Día de punta a punta (escribiría una entrada de prueba en el ranking real).
   - «Agregar a amigos» con dos cuentas reales.
   - El reporte enviado.

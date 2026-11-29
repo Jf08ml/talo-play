@@ -8,7 +8,7 @@
   - Álbum de 4 salas temáticas con estampas «1 de N», siempre una que falta.
   - 3 misiones diarias con un cambio gratis, racha semanal que nunca castiga, hitos y 35 logros (4 secretos).
   - `applyRound` aplica una ronda y devuelve la recompensa.
-- `lib/bingoProgressSync.ts`: progreso en la cuenta (`bingoProgress/{uid}`), unido por la XP más alta y la suma de compras, estampas y logros. La regla está en `database.rules.json` y **no se desplegó**.
+- `lib/bingoProgressSync.ts`: progreso en la cuenta (`bingoProgress/{uid}`), unido por la XP más alta y la suma de compras, estampas y logros. La regla está en `database.rules.json` y se publicó el mismo día.
 - UI:
   - `ProgressCard` en el lobby, con nivel, estrellitas, racha, misiones con cambio y sala temática, y hojas de Álbum, Tienda y Logros.
   - `RewardPanel` después de cada ronda, en Solo y en salas (una vez por ronda, `bingo.ultimaRonda`).
