@@ -90,6 +90,8 @@ export default function PushCard({ uid, className = "" }: { uid: string; classNa
           {busy ? "Un momento…" : state === "on" ? "Desactivar" : "Activar notificaciones"}
         </button>
       )}
+      {/* Elsewhere than iPhone, installing is optional: offered quietly here, where avisos make it worth it (hidden if it can't be installed). */}
+      {state !== "install" && <InstallButton className="mx-auto mt-3 min-h-[44px] px-3 text-[15px] font-bold underline underline-offset-4" />}
     </section>
   );
 }

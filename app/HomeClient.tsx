@@ -117,7 +117,8 @@ export default function HomeClient() {
 
 
       {/* LA PLAZA: find people to play with. */}
-      <div className="mx-auto max-w-[1360px] px-5 pt-8 sm:px-10 sm:pt-14">
+      {/* Bottom padding so the last card never touches the grey «En un minuto» band. */}
+      <div className="mx-auto max-w-[1360px] px-5 pb-14 pt-8 sm:px-10 sm:pb-24 sm:pt-14">
         <PlazaBanner />
         <OpenRoomsList where="inicio" limit={6} title="Salas abiertas ahora" className="mt-6" />
         <RankingTeaser className="mt-6" />
