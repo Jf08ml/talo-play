@@ -325,6 +325,27 @@ const SCENES: Record<GameId, ReactNode> = {
       </g>
     </>
   ),
+  tevi: (
+    <>
+      {/* The seeker in its yellow cap squints at a cardboard box; two pairs of eyes peek out of the box and a giant gift. */}
+      <T x={42} y={16} w={34} h={40} r={[17, 17, 6, 6]} c={GR} look={[-0.8, 0.7]} expr="sospechoso" />
+      <path d={shape(40, 10, 38, 11, [11, 11, 2, 2])} fill={Y} />
+      <rect x={62} y={18} width={20} height={4} rx={2} fill={Y} />
+      <rect x={8} y={76} width={42} height={34} rx={3} fill="#C8925A" />
+      <rect x={8} y={68} width={42} height={10} fill={INK} />
+      <rect x={6} y={60} width={44} height={7} rx={2} fill="#E0A86E" transform="rotate(-14 6 67)" />
+      <Eyes cx={29} cy={73} e={7} look={[0.7, -0.5]} body={INK} />
+      <rect x={70} y={74} width={42} height={36} rx={3} fill={PINK} />
+      <rect x={87} y={74} width={8} height={36} fill={Y} />
+      <rect x={70} y={87} width={42} height={7} fill={Y} />
+      <rect x={72} y={68} width={38} height={7} fill={INK} />
+      <Eyes cx={91} cy={71.5} e={5.5} look={[-0.8, -0.3]} body={INK} />
+      <rect x={67} y={58} width={48} height={11} rx={3} fill={PINK} />
+      <rect x={87} y={58} width={8} height={11} fill={Y} />
+      <circle cx={85} cy={54} r={5} fill={Y} />
+      <circle cx={97} cy={54} r={5} fill={Y} />
+    </>
+  ),
   gravedad: (
     <>
       {/* A room: one talo walks on the floor, another upside down on the ceiling, a third on the wall; arrows show where gravity pulls. */}

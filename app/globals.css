@@ -168,6 +168,28 @@
   }
 }
 
+/* ¡Te vi, Talo!: the audience's emotes rising over the game. */
+@keyframes tevi-rise {
+  0% {
+    transform: translateY(0) scale(0.6);
+    opacity: 0;
+  }
+  15% {
+    transform: translateY(-10px) scale(1.15);
+    opacity: 1;
+  }
+  100% {
+    transform: translateY(-160px) scale(1);
+    opacity: 0;
+  }
+}
+.tevi-float {
+  animation: tevi-rise 1.8s ease-out forwards;
+}
+.tevi-pop {
+  animation: pop-in 0.22s ease-out;
+}
+
 /* A piece just placed on the board (Otelo, Dominó). */
 @keyframes pop-in {
   0% {

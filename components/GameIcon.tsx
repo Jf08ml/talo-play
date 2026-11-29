@@ -1,5 +1,6 @@
 import {
   ArrowDownUp,
+  Eye,
   LayoutGrid,
   Waves,
   Gem,
@@ -112,6 +113,7 @@ const GAME_ICONS: Record<GameId, LucideIcon> = {
   empujones: Waves,
   golpe: Gem,
   gravedad: ArrowDownUp,
+  tevi: Eye,
 };
 
 export const CONTEXT_ICONS: Record<PlayContext, LucideIcon> = {

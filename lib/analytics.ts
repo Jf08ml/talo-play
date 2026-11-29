@@ -24,6 +24,8 @@ import { countDailyRoom } from "./dailyStats";
  * - `quick_play`: a game picked in the home's «Jugar ya» (`random` = from «Sorpréndeme»).
  * - `arena_match_end`: an Arena medieval match I fought ended (`days_since_first` = days since this
  *   browser first played it, to measure returning players); `arena_challenge_done`: a daily challenge done.
+ * - `tevi_round_end`: a ¡Te vi, Talo! round I played ended — what its Fase 0 measures (docs/tevi/PLAN.md):
+ *   survival, how much of the seek I spent caught (`dead_pct`), openings and how many had a hint; `tevi_rematch`: «Otra ronda».
  *
  * `create_room` also counts the room in our own per-day stats (lib/dailyStats.ts).
  * Page views are sent by `PageViews` (components/PageViews.tsx), not here.
@@ -50,6 +52,8 @@ type Events = {
   push_toggle: { on: boolean };
   arena_match_end: { game: "arena"; mode: string; map: string; won: boolean; duration_s: number; level: number; days_since_first: number; online: boolean };
   arena_challenge_done: { game: "arena"; challenge: string; level: number };
+  tevi_round_end: { game: "tevi"; role: "buscador" | "escondido"; won: boolean; survived: boolean; captures: number; hiders: number; dead_pct: number; opens: number; hinted_pct: number; online: boolean; bots: number };
+  tevi_rematch: { game: "tevi"; round: number };
 };
 
 export function trackEvent<E extends keyof Events>(name: E, params: Events[E]): void {

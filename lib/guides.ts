@@ -736,6 +736,86 @@ export const GUIDES: Record<GameId, Guide> = {
       "En el último minuto vuelve a la salida: lo que quede en la mochila se pierde.",
     ],
   },
+  tevi: {
+    goal: "Las escondidas de siempre: si te toca esconderte, aguanta sin que te encuentren hasta el final; si te toca buscar, encuéntralos a todos antes de que se acabe el tiempo.",
+    sections: [
+      {
+        title: "Cómo es una ronda",
+        text: [
+          "En cada ronda uno busca y el resto se esconde. Busca el que menos buscó en la sala, así que a todos les toca.",
+          "Primero hay 12 segundos para esconderse: el buscador cuenta en el centro con los ojos cerrados (su pantalla se pone negra). Después tiene un rato para encontrar a todos: más largo en los mapas grandes.",
+          "Si al final queda al menos uno escondido, ganan los escondidos. Si los encuentra a todos, gana el buscador. Al terminar se revela dónde estaba cada uno.",
+        ],
+      },
+      {
+        title: "Los mapas",
+        text: [
+          "La Juguetería: estanterías llenas de juguetes, cajas, baúles y regalos gigantes. La Casa: dos dormitorios, baño, pasillo, living, cocina y lavadero, con puertas entre ellos. El Teatro: el escenario con su trampilla, telones, percheros de disfraces, butacas y el hall. La Lavandería: torres de lavarropas, sábanas colgadas y montañas de ropa.",
+          "En cada ronda se usan solo algunos escondites de ese mapa, y cambian de una ronda a otra: no hay un lugar seguro de memoria.",
+        ],
+      },
+      {
+        title: "Esconderse",
+        text: [
+          "Muévete con el joystick (apoya el dedo en cualquier parte y arrástralo) o con WASD / flechas. Acércate a un escondite y toca «Esconderse» (Espacio o E). Abajo de la pantalla dice cuál es y si caben dos.",
+          "Cada escondite tiene su truco. Debajo de la cama, debajo de la mesa, en la bañera o en el ropero caben dos; en la trampilla del escenario, tres (pero si la abren, encuentran a todos los de adentro). Detrás de una cortina o un perchero ves lejos, pero de cerca se te ven los pies. Bajo la alfombra o en la pila de ropa se nota el bulto. Detrás de una planta o del sillón, de muy cerca se ve tu silueta. Las cajas, baúles, canastos, tambores y regalos no te delatan, pero desde adentro ves poco.",
+          "Si ya no hay lugar, te avisa y tienes que buscar otro. Para salir, empuja el joystick hacia donde quieras ir. Si el buscador pasa muy cerca y no te ve, sumas «¡Casi me encuentra!».",
+        ],
+      },
+      {
+        title: "Huellas y estrellitas",
+        text: [
+          "Huellas: al caminar dejas pisadas que duran unos segundos. El buscador puede seguirlas hasta tu escondite: conviene esconderse temprano o caminar por donde no mira.",
+          "Estrellitas: mientras te buscan aparecen estrellas por el mapa. Si sales y pasas por encima de una, sumas un punto; vuelven a aparecer en otro lugar. Salir a buscarlas te expone (y deja huellas).",
+        ],
+      },
+      {
+        title: "El escondite especial",
+        text: [
+          "En cada ronda hay un escondite dorado, con una estrella encima. Si sobrevives ahí adentro, sumas 4 puntos más.",
+          "Pero cada tanto aparece «¡Aguanta!»: mantén apretado el botón grande (o Espacio) hasta que se llene la barra. Si no aguantas a tiempo, el escondite se sacude unos segundos y cualquiera que mire lo nota.",
+        ],
+      },
+      {
+        title: "El señuelo",
+        text: [
+          "Una vez por ronda puedes dejar un señuelo (botón chico o Q) en otro escondite cercano y vacío. Desde que empieza la búsqueda, ese escondite se mueve solo cada tanto, como si hubiera alguien.",
+          "Si el buscador lo abre, se marea un poco más de lo normal y tú sumas puntos.",
+        ],
+      },
+      {
+        title: "Buscar",
+        text: [
+          "Acércate a un escondite y toca el botón grande: dice qué vas a hacer («Abrir», «Mirar debajo», «Correr la cortina», «Levantar la alfombra»…). Si hay alguien, lo encontraste (a todos los de adentro). Si está vacío, te mareas un segundo.",
+          "Si ves a alguien afuera, alcánzalo y toca «¡Te vi!».",
+          "El sonar (botón chico o Q, cada 15 segundos) marca en el piso una zona donde hay alguien escondido, nunca el lugar exacto, y dice si estás caliente, tibio o frío. Todos lo escuchan.",
+          "Mira bien: pies bajo una cortina, un bulto en la alfombra, huellas que terminan junto a un ropero, un escondite que se mueve (alguien que lleva mucho ahí, un señuelo o el especial que no aguantó).",
+        ],
+      },
+      {
+        title: "Si te encuentran",
+        text: [
+          "Normalmente pasas a ver con los ojos del buscador, igual que él, sin ver a nadie que él no vea. Puedes reaccionar con emojis (los escuchan todos como el murmullo del público) y apostar gratis quién sobrevive: si aciertas, sumas un punto.",
+          "Con «Contagio» activado, en cambio, a los pocos segundos te levantas y sales a buscar con él: cada uno que encuentres suma para ti.",
+        ],
+      },
+      {
+        title: "Puntos, salas y tu talo",
+        text: [
+          "Escondidos: sobrevivir suma 3, el escondite especial 4 más, cada «¡Casi me encuentra!» 1 (hasta 3), cada estrellita 1 y cada señuelo mordido 2. Buscador: cada uno que encuentras suma 2, y encontrarlos a todos 3 más.",
+          "Con amigos: arma una sala y manda el link. En los ajustes eliges el mapa (o al azar), el tiempo, los bots y qué extras usar: huellas, estrellitas, escondite especial, contagio y escondites que se delatan solos si alguien se queda 40 segundos en el mismo lugar.",
+          "En línea: mesas de 4 a 6 personas, una ronda atrás de la otra, en mapas al azar; cada cuatro rondas, una de contagio. Si hay poca gente, a los pocos segundos puedes elegir «Entrar con IA» o seguir esperando. Los bots siempre se ven como bots.",
+          "Cada ronda te da experiencia, y hay tres misiones por día. Al subir de nivel desbloqueas sombreros y formas de huella para tu talo («Personalizar» en esta página). Solo cambian cómo te ves: nada da ventaja. Si entras con Google, tu progreso te sigue a todos lados.",
+          "El juego se ve en 3D y, si tu celular va lento, pasa solo a una vista desde arriba, más liviana, con las mismas reglas. Puedes cambiarla arriba en cualquier momento.",
+        ],
+      },
+    ],
+    tips: [
+      "Escóndete temprano: las huellas de último momento llevan directo a ti.",
+      "En un escondite donde caben dos, la compañía puede salirte cara: si lo abren, caen los dos.",
+      "Buscando, usa el sonar y mira el piso: las huellas frescas y los pies bajo una cortina no mienten.",
+    ],
+  },
   gravedad: {
     goal: "Llegar a la bandera de cada nivel: caminando, saltando y, sobre todo, cambiando la gravedad para caminar por el techo y las paredes.",
     sections: [
