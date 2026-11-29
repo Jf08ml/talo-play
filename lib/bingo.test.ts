@@ -1,7 +1,15 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
+  FIESTA_POINTS,
   VARIANTS,
+  bestMissed,
+  comboMult,
+  markPoints,
+  missedCells,
+  neighbors,
+  specialCells,
+  thawedByNeighbor,
   cardProblems,
   drawBall,
   effectiveMarks,
@@ -148,4 +156,42 @@ test("la silueta Talo deja los ojos sin marcar", () => {
   const [shape] = patternShapes("talo", 5);
   assert.ok(!shape.includes(6) && !shape.includes(8));
   assert.ok(shape.includes(12));
+});
+
+test("Fiesta: casillas especiales fijas por cartón y semilla, nunca en el centro", () => {
+  for (let k = 0; k < 2000; k++) {
+    const variant = k % 2 ? "clasico" : "expres";
+    const card = makeCard(variant, Math.random);
+    const a = specialCells(card.cells, variant, 42);
+    assert.deepEqual(a, specialCells(card.cells, variant, 42));
+    const cells = Object.keys(a).map(Number);
+    assert.ok(cells.length >= 2 && cells.length <= 3);
+    assert.ok(!cells.includes(freeIndex(variant)));
+    if (variant === "expres") assert.equal(cells.length, 2);
+  }
+});
+
+test("Fiesta: puntos por precisión, no por velocidad", () => {
+  assert.equal(comboMult(0), 1);
+  assert.equal(comboMult(FIESTA_POINTS.comboStep), 2);
+  assert.equal(comboMult(999), FIESTA_POINTS.maxMult);
+  assert.equal(markPoints(true, 0), FIESTA_POINTS.mark);
+  assert.equal(markPoints(false, 99), Math.round(FIESTA_POINTS.mark * 0.5));
+  assert.equal(markPoints(true, 0, "estrella"), FIESTA_POINTS.mark + FIESTA_POINTS.star);
+});
+
+test("Fiesta: vecinas, escarcha y radar", () => {
+  assert.deepEqual(neighbors(0, 5).sort((a, b) => a - b), [1, 5]);
+  assert.equal(neighbors(12, 5).length, 4);
+  // Next to the free center, a frozen square opens with one tap.
+  assert.ok(thawedByNeighbor(7, "clasico", new Set()));
+  assert.ok(!thawedByNeighbor(0, "clasico", new Set()));
+  assert.ok(thawedByNeighbor(0, "clasico", new Set([1])));
+  const card = makeCard("clasico", Math.random);
+  const called = new Set([card.cells[0], card.cells[1], card.cells[2], card.cells[3]]);
+  const marks = new Set([0, 1]);
+  assert.deepEqual(missedCells(card, marks, called), [2, 3]);
+  // The radar never points at a number that wasn't called.
+  const best = bestMissed(card, "linea", marks, called);
+  assert.ok(best === 2 || best === 3);
 });

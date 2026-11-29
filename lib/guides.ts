@@ -1472,11 +1472,45 @@ export const GUIDES: Record<GameId, Guide> = {
         text: [
           "Cuando completes el patrón, aprieta «¡BINGO!» (o la tecla B). Se revisa tu cartón casilla por casilla.",
           "Si te faltaba una, nadie te elimina: esperas 2 segundos y sigues. Si dos o más cantan bien antes de la siguiente bola, comparten el primer puesto y se reparten los puntos.",
-          "Los puntos son solo para la tabla: 100 entre los que cantan bien, y 5 por cada número que marcaste.",
+          "Los puntos son solo para la tabla. En la mesa clásica: 100 entre los que cantan bien y 5 por cada número que marcaste. En Fiesta Talo: 300 entre los que cantan bien, más tus puntos de la ronda. Primero van siempre los que cantaron BINGO.",
+          "Cuando alguien canta bien, toda la mesa brinda: «¡Brindis Talo!». Y si te quedaste a una, es «¡Por un pelito!».",
         ],
       },
       {
-        title: "5. Desafío del Día",
+        title: "5. Fiesta Talo",
+        text: [
+          "Una variante con más juego, que puedes elegir en vez de la mesa clásica. Puedes jugar con 1 a 4 cartones. En el celular cambias de cartón con las pestañas (un punto rojo avisa si se te pasó un número); en la computadora se ven todos, y con las teclas 1 a 4 también cambias.",
+          "Los puntos salen de la precisión, no de la velocidad: marcar un número antes de que salga la bola siguiente vale 25 y suma al combo (×2, ×3, ×4); marcarlo tarde vale la mitad. Tocar un número que no salió solo corta el combo.",
+          "Casillas especiales: Estrella (+50), Estampa (te da una estampa para tu álbum) y Escarchada (se marca con dos toques, o con uno si ya marcaste una vecina).",
+          "Cada marca a tiempo llena el medidor; lleno, te da una carga para un talo-ayudante: Radar (Q) te muestra los números que se te pasaron, Doble Sello (W) marca dos de ellos, Rompehielos (E) descongela tus casillas y Escudo (T) protege tu combo de un error. Ninguno adivina bolas futuras ni toca el cartón de otro.",
+        ],
+      },
+      {
+        title: "6. Tu progreso",
+        text: [
+          "Al jugar ganas experiencia y estrellitas (nunca se compran). Con ellas consigues sellos de colores, marcos, voces del locutor y efectos para tu BINGO en la tienda: cada cosa tiene su precio fijo, sin sorpresas, y es solo de aspecto.",
+          "Las casillas Estampa llenan tu álbum de salas temáticas: siempre te toca una estampa que te falta. Hay tres misiones opcionales por día (puedes cambiar una gratis), logros, y una racha semanal: con jugar un día por semana alcanza.",
+          "Con tu cuenta de Google, el progreso te acompaña en cualquier dispositivo.",
+        ],
+      },
+      {
+        title: "7. Con amigos",
+        text: [
+          "Arma una sala, manda el link y cada uno juega con su cartón desde su teléfono o su computadora. El anfitrión elige la variante, el patrón, la velocidad y si se suman bots de relleno (se ven como bots).",
+          "Si llegas con la ronda empezada, miras y entras en la próxima. Si se te corta la conexión, al volver tienes tu mismo cartón con tus marcas. Mientras juegan pueden mandarse reacciones (con la tecla R se abren).",
+          "¿Están juntos? En la sala de espera abre «Fiesta presencial» en una tele o un proyector: ahí van la tómbola y el locutor, y cada uno entra por el QR y juega su cartón desde el celular.",
+          "Al terminar puedes agregar a los demás como amigos (si tienen cuenta de Google) o armar una sala privada para seguir jugando juntos.",
+        ],
+      },
+      {
+        title: "8. En línea",
+        text: [
+          "«Jugar en línea» te sienta en una mesa abierta con gente de todos lados (hasta 12). Si no hay suficientes, se suman bots, que se ven como bots. Las rondas se encadenan solas y van cambiando de patrón. También puedes entrar solo a mirar.",
+          "Con desconocidos solo hay reacciones y frases predefinidas. Toca el talo de alguien para silenciarlo, bloquearlo o reportarlo.",
+        ],
+      },
+      {
+        title: "9. Desafío del Día",
         text: ["Todos juegan el mismo cartón con las mismas bolas, sin bots. Gana quien canta BINGO en menos bolas; un BINGO falso suma una bola. Un intento por día."],
       },
     ],
@@ -1484,6 +1518,8 @@ export const GUIDES: Record<GameId, Guide> = {
       "Mira el mini-mapa del patrón: te dice qué casillas importan.",
       "Cuando un talo de la mesa dice «¡A 1!», le falta un solo número: ¡atento!",
       "El Teatrero a veces canta BINGO antes de tiempo. No te dejes llevar por los nervios.",
+      "En Fiesta Talo, guarda el Escudo para cuando tengas un combo alto.",
+      "Desde el botón de preferencias puedes activar alto contraste, el modo daltónico (cada columna con una figura) o reducir el movimiento.",
     ],
   },
   domino: {

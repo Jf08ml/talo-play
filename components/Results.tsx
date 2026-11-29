@@ -20,7 +20,7 @@ export interface RankEntry {
 const CONFETTI_COLORS = ["#FFD400", "#FF5FA2", "#FF7A1A", "#2D5BFF", "#00B26B", "#8A4DFF"];
 
 /** A one-off burst of confetti over the whole screen (skipped with reduced motion). */
-export function Confetti({ pieces = 140 }: { pieces?: number }) {
+export function Confetti({ pieces = 140, colors = CONFETTI_COLORS }: { pieces?: number; colors?: readonly string[] }) {
   const ref = useRef<HTMLCanvasElement>(null);
 
   useEffect(() => {
@@ -48,7 +48,7 @@ export function Confetti({ pieces = 140 }: { pieces?: number }) {
         size: 5 + Math.random() * 6,
         rot: Math.random() * Math.PI,
         spin: (Math.random() - 0.5) * 0.3,
-        color: CONFETTI_COLORS[i % CONFETTI_COLORS.length],
+        color: colors[i % colors.length],
         delay: Math.random() * 12,
       };
     });
@@ -85,6 +85,8 @@ export function Confetti({ pieces = 140 }: { pieces?: number }) {
     };
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
+    // One burst per mount: a new color list mid-burst changes nothing.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pieces]);
 
   return <canvas ref={ref} aria-hidden className="pointer-events-none fixed inset-0 z-50 h-full w-full" />;

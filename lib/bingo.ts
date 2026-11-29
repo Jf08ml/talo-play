@@ -335,3 +335,109 @@ export const SPEEDS = [3, 5, 7] as const;
 
 /** Bots in Solo. */
 export const BOT_COUNTS = [3, 5, 7] as const;
+
+// ---- Fiesta Talo -----------------------------------------------------------------------------
+//
+// The variant with extra mechanics (a classic table is always offered next
+// to it). 1–4 cards; points are only for the table (cosmetic) and come from
+// PRECISION, never from speed: a mark made before the next ball counts in full
+// and charges the helpers' meter; a later one counts half. A wrong tap only
+// breaks the combo. Helpers only ever touch your own card and only use balls
+// already called: none reveals future balls, marks uncalled numbers, changes
+// the draw or touches anyone else's card.
+
+export type Special = "estrella" | "estampa" | "hielo";
+
+export const SPECIALS: Record<Special, { label: string; hint: string }> = {
+  estrella: { label: "Estrella", hint: "Vale puntos extra." },
+  estampa: { label: "Estampa", hint: "Al marcarla sueltas una estampa para tu álbum." },
+  hielo: { label: "Escarchada", hint: "Necesita dos toques, o uno si ya marcaste una vecina." },
+};
+
+export const FIESTA_POINTS = {
+  /** A mark in time (before the next ball). */
+  mark: 25,
+  /** Extra for a star square. */
+  star: 50,
+  /** Shared by the right BINGOs of a round. */
+  bingo: 300,
+  /** The combo multiplier grows every `comboStep` marks in time, up to `maxMult`. */
+  comboStep: 3,
+  maxMult: 4,
+  /** Meter per mark in time; full (100) = one helper charge. */
+  meter: 25,
+  maxCharges: 3,
+};
+
+/** 2 or 3 special squares of a card, fixed by the card and the round's seed (the same on every screen). */
+export function specialCells(cells: number[], variant: Variant, seed: number): Record<number, Special> {
+  let h = seed >>> 0;
+  for (const n of cells) h = Math.imul(h ^ n, 0x9e3779b1) >>> 0;
+  const rand = mulberry32(h);
+  const f = freeIndex(variant);
+  const pool = cells.map((_, i) => i).filter((i) => i !== f);
+  for (let i = pool.length - 1; i > 0; i--) {
+    const j = Math.floor(rand() * (i + 1));
+    [pool[i], pool[j]] = [pool[j], pool[i]];
+  }
+  const kinds: Special[] = ["estrella", "estampa", "hielo"];
+  const n = VARIANTS[variant].size === 3 ? 2 : 2 + Math.floor(rand() * 2);
+  const out: Record<number, Special> = {};
+  for (let k = 0; k < n; k++) out[pool[k]] = kinds[k % 3];
+  return out;
+}
+
+/** The combo multiplier for `combo` marks in time in a row. */
+export function comboMult(combo: number): number {
+  return Math.min(FIESTA_POINTS.maxMult, 1 + Math.floor(combo / FIESTA_POINTS.comboStep));
+}
+
+/** Points of one mark. */
+export function markPoints(inTime: boolean, combo: number, special?: Special): number {
+  const base = FIESTA_POINTS.mark * (inTime ? comboMult(combo) : 0.5);
+  return Math.round(base + (special === "estrella" ? FIESTA_POINTS.star : 0));
+}
+
+/** The squares next to a cell (up, down, left, right). */
+export function neighbors(i: number, size: number): number[] {
+  const r = Math.floor(i / size);
+  const c = i % size;
+  const out: number[] = [];
+  if (r > 0) out.push(i - size);
+  if (r < size - 1) out.push(i + size);
+  if (c > 0) out.push(i - 1);
+  if (c < size - 1) out.push(i + 1);
+  return out;
+}
+
+/** Whether a frozen square opens with one tap (a neighbor is already marked, the free square counts). */
+export function thawedByNeighbor(i: number, variant: Variant, marks: ReadonlySet<number>): boolean {
+  const f = freeIndex(variant);
+  return neighbors(i, VARIANTS[variant].size).some((j) => j === f || marks.has(j));
+}
+
+export type Helper = "radar" | "doble" | "rompehielos" | "escudo";
+
+export const HELPERS: Record<Helper, { label: string; hint: string; key: string }> = {
+  radar: { label: "Talo Radar", hint: "Resalta los números ya cantados que se te pasaron, y el que te deja a una.", key: "Q" },
+  doble: { label: "Doble Sello", hint: "Marca dos números ya cantados que tenías pendientes.", key: "W" },
+  rompehielos: { label: "Rompehielos", hint: "Descongela tus casillas escarchadas.", key: "E" },
+  escudo: { label: "Escudo de Combo", hint: "Tu próximo toque equivocado no corta el combo.", key: "T" },
+};
+
+/** Called numbers you have and didn't mark (cell indexes), for the Radar and the Doble Sello. */
+export function missedCells(card: Card, marks: ReadonlySet<number>, called: ReadonlySet<number>): number[] {
+  const f = freeIndex(card.variant);
+  return card.cells.map((n, i) => i).filter((i) => i !== f && !marks.has(i) && called.has(card.cells[i]));
+}
+
+/** Of the missed cells, the one that leaves you closest to the pattern (Radar's «te deja a una»). */
+export function bestMissed(card: Card, pattern: PatternId, marks: ReadonlySet<number>, called: ReadonlySet<number>): number | null {
+  const size = VARIANTS[card.variant].size;
+  let best: { i: number; miss: number } | null = null;
+  for (const i of missedCells(card, marks, called)) {
+    const miss = missingFor(pattern, size, effectiveMarks(card, [...marks, i], called));
+    if (!best || miss < best.miss) best = { i, miss };
+  }
+  return best?.i ?? null;
+}

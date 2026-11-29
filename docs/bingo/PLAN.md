@@ -106,7 +106,7 @@ bingoProgress/{uid}                progreso (reglas de solo-dueño)
 
 ## 7. Fases
 
-1. **Núcleo** (esta entrega): reglas puras + tests, tómbola 2D, Solo contra 3–7 bots con personalidad (identificados), Desafío del Día, pulgar y teclado, Talo Locutor.
-2. Estilo y show completos, audio propio, Fiesta Talo, «¡Duelo final!», «¡Brindis Talo!», podio con títulos.
-3. Salas por link, lobby, público, observar, amigos, reacciones, moderación, reconexión, Fiesta presencial (pantalla + QR).
-4. Progreso, álbum, tienda sin azar, peñas, accesibilidad completa, prueba con CPU limitada.
+1. **Núcleo** (hecha): reglas puras + tests, tómbola 2D, Solo contra 3–7 bots con personalidad (identificados), Desafío del Día, pulgar y teclado, Talo Locutor.
+2. **Hecha**: estilo y show completos, audio propio, Fiesta Talo, «¡Duelo final!», «¡Brindis Talo!», podio con títulos.
+3. **Hecha**: salas por link, lobby, público, observar, amigos, reacciones, moderación, reconexión, Fiesta presencial (pantalla + QR).
+4. **Hecha salvo peñas y regalos o intercambios entre amigos** (necesitan reglas nuevas en Firebase y quedaron para el final): progreso, álbum, tienda sin azar, accesibilidad completa, prueba con CPU limitada.

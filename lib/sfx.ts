@@ -10,7 +10,37 @@
  * keep their own audio.
  */
 
-export type SoundName = "place" | "capture" | "turn" | "good" | "bad" | "dice" | "tick" | "win" | "end" | "flip" | "whoosh" | "shell" | "boom" | "splash" | "sink";
+export type SoundName =
+  | "place"
+  | "capture"
+  | "turn"
+  | "good"
+  | "bad"
+  | "dice"
+  | "tick"
+  | "win"
+  | "end"
+  | "flip"
+  | "whoosh"
+  | "shell"
+  | "boom"
+  | "splash"
+  | "sink"
+  // Bingo Talo
+  | "stamp"
+  | "unstamp"
+  | "drum"
+  | "drumroll"
+  | "cymbal"
+  | "fanfare"
+  | "boing"
+  | "count"
+  | "go"
+  | "clink"
+  | "ice"
+  | "combo"
+  | "power"
+  | "star";
 
 const MUTE_KEY = "talo.sonido";
 
@@ -274,6 +304,68 @@ export function playSound(name: SoundName) {
       tone(N(7), t, 0.2, "sine", 0.18);
       tone(N(4), t + 0.16, 0.2, "sine", 0.18);
       tone(N(0), t + 0.32, 0.45, "sine", 0.18);
+      break;
+
+    // ---- Bingo Talo ----
+    case "stamp":
+      // A rubber stamp: a low thump and a soft «pop».
+      tone(180, t, 0.08, "sine", 0.4, 90);
+      noise(t, 0.04, 0.3, 1200);
+      tone(N(5), t + 0.03, 0.06, "triangle", 0.12, N(12));
+      break;
+    case "unstamp":
+      tone(N(12), t, 0.08, "triangle", 0.12, N(5));
+      break;
+    case "drum":
+      // The drum turning, then a ball falling into the tray.
+      for (let i = 0; i < 6; i++) noise(t + i * 0.05, 0.035, 0.22, 1800 + i * 150);
+      tone(N(-3), t + 0.34, 0.12, "triangle", 0.3, N(-8));
+      tone(N(4), t + 0.42, 0.08, "sine", 0.18);
+      break;
+    case "drumroll":
+      for (let i = 0; i < 14; i++) noise(t + i * 0.045, 0.04, 0.12 + i * 0.012, 260);
+      break;
+    case "cymbal":
+      noise(t, 0.7, 0.35, 7000);
+      noise(t, 0.25, 0.25, 4200);
+      break;
+    case "fanfare":
+      [0, 4, 7, 12, 7, 12, 16].forEach((sm, i) => tone(N(sm), t + i * 0.09, 0.22, "square", 0.07));
+      tone(N(19), t + 0.66, 0.7, "triangle", 0.22);
+      tone(N(12), t + 0.66, 0.7, "triangle", 0.14);
+      break;
+    case "boing":
+      // A funny spring: a wobbling slide down.
+      tone(N(0), t, 0.35, "sine", 0.3, N(-12));
+      tone(N(3), t + 0.12, 0.3, "sine", 0.18, N(-7));
+      break;
+    case "count":
+      tone(N(0), t, 0.12, "square", 0.08);
+      break;
+    case "go":
+      tone(N(12), t, 0.3, "square", 0.09);
+      tone(N(7), t, 0.3, "square", 0.05);
+      break;
+    case "clink":
+      // Two little glasses touching («¡Brindis Talo!»).
+      tone(N(24), t, 0.25, "sine", 0.16);
+      tone(N(28), t + 0.06, 0.3, "sine", 0.12);
+      tone(N(31), t + 0.12, 0.35, "sine", 0.08);
+      break;
+    case "ice":
+      for (let i = 0; i < 5; i++) noise(t + i * 0.03, 0.03, 0.3, 5000 + Math.random() * 3000);
+      tone(N(19), t + 0.1, 0.18, "triangle", 0.1, N(24));
+      break;
+    case "combo":
+      tone(N(7), t, 0.07, "square", 0.08);
+      tone(N(12), t + 0.06, 0.1, "square", 0.08);
+      break;
+    case "power":
+      sweep(t, 0.35, 0.3, 600, 3200);
+      tone(N(12), t + 0.2, 0.2, "triangle", 0.16, N(19));
+      break;
+    case "star":
+      [12, 16, 19, 24].forEach((sm, i) => tone(N(sm), t + i * 0.05, 0.12, "triangle", 0.12));
       break;
   }
 }

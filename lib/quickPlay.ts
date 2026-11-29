@@ -33,6 +33,7 @@ export const QUICK_GAMES: QuickGame[] = [
   { game: "backgammon", kind: "duelo" },
   { game: "puentes", kind: "mundo" },
   { game: "gravedad", kind: "mundo" },
+  { game: "bingo", kind: "mundo" },
 ];
 
 /** Makes a duel's room against `vs` (same settings as the lobby's «En línea»). */
@@ -76,6 +77,8 @@ export async function enterWorld(game: GameId): Promise<string> {
       return (await import("./arena")).enterOnline();
     case "gravedad":
       return (await import("./gravedadRoom")).enterOnline();
+    case "bingo":
+      return (await import("./bingoRoom")).enterOnline();
     default:
       throw new Error(`${game} has no online world`);
   }

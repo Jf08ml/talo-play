@@ -22,17 +22,20 @@ Las salas temáticas de la fase 4 llevarían un decorado propio cada una: Parque
 
 ## Sonidos
 
-Hoy el juego usa los sonidos sintetizados comunes de Talo (`lib/sfx.ts`). Para la fase 2 están previstos sonidos propios, también sintetizados con Web Audio, sin archivos y con el silencio compartido de siempre:
+Desde la fase 2, el juego tiene sus propios sonidos, sintetizados con Web Audio en `lib/sfx.ts`. No usan archivos y se silencian con el botón de siempre (`talo.sonido`):
 
-| Sonido | Cuándo | Hoy usa |
+| Sonido | Nombre | Cuándo |
 |---|---|---|
-| Sello «pop» | Marcar una casilla | `place` |
-| Despegar | Desmarcar | `flip` |
-| Tómbola girando + bola cayendo | Cada bola | `dice` |
-| Redoble corto | Alguien queda «¡A 1!» | `tick` ×4 |
-| Platillo | «¡Duelo final!» | — |
-| Fanfarria | BINGO válido / podio | `good` + `win` |
-| Error gracioso («boing») | BINGO falso | `bad` |
-| Cuenta regresiva 3-2-1 | Inicio | `turn` |
-| Brindis (choque de vasitos) | «¡Brindis Talo!» (Fiesta) | — |
-| Escarcha que se rompe | Rompehielos (Fiesta) | — |
+| Sello «pop» | `stamp` | Marcar una casilla |
+| Despegar | `unstamp` | Desmarcar |
+| Tómbola | `drum` | Cada bola |
+| Redoble | `drumroll` | Alguien queda «¡A 1!» |
+| Platillo | `cymbal` | «¡Duelo final!» |
+| Fanfarria | `fanfare` | BINGO válido |
+| «Boing» | `boing` | BINGO falso |
+| Cuenta regresiva / largada | `count` / `go` | 3-2-1 y primera bola |
+| Choque de vasitos | `clink` | «¡Brindis Talo!» |
+| Escarcha | `ice` | Casilla escarchada y Rompehielos |
+| Subida | `combo` | Sube el multiplicador |
+| Carga | `power` | Ayudante cargado o usado |
+| Destello | `star` | Casilla Estrella, compra, subir de nivel |

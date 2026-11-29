@@ -127,6 +127,16 @@
   }
 }
 /* Bingo Talo: a funny bounce for a false BINGO. */
+/* Bingo Talo «Reducir movimiento»: every animation in the game ends at once. */
+.bingo-calm *,
+.bingo-calm *::before,
+.bingo-calm *::after {
+  animation-duration: 0.001ms !important;
+  animation-delay: 0s !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.001ms !important;
+}
+
 @keyframes boing {
   0%,
   100% {
