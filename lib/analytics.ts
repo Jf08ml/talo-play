@@ -19,7 +19,7 @@ import { countDailyRoom } from "./dailyStats";
  * - `plaza_message` / `plaza_call` / `plaza_join`: a message in the Plaza (`kind`: frase / texto), a waiting room asking it for players, someone joining a room from it.
  * - `open_room_join`: someone entered a room from a list of open rooms (`where`: inicio / lobby / plaza).
  * - `page_not_found`: a 404 (`path` = the broken URL).
- * - `install_app`: the «Instalar Talo» button (`step`: prompt / ios / accepted; closed = the home's row dismissed).
+ * - `install_app`: the «Instalar Talo» button (`step`: prompt / steps — with `browser`, lib/install.ts `installBrowser` — / accepted; closed = the home's row dismissed).
  * - `push_toggle`: notifications turned on or off on a device.
  * - `quick_play`: a game picked in the home's «Jugar ya» (`random` = from «Sorpréndeme»).
  * - `arena_match_end`: an Arena medieval match I fought ended (`days_since_first` = days since this
@@ -48,7 +48,7 @@ type Events = {
   plaza_open: { where: "boton" | "inicio" | "sala" | "link" };
   page_not_found: { path: string };
   quick_play: { game: GameId; random: boolean };
-  install_app: { step: "prompt" | "ios" | "accepted" | "closed" };
+  install_app: { step: "prompt" | "steps" | "accepted" | "closed"; browser?: string };
   push_toggle: { on: boolean };
   arena_match_end: { game: "arena"; mode: string; map: string; won: boolean; duration_s: number; level: number; days_since_first: number; online: boolean };
   arena_challenge_done: { game: "arena"; challenge: string; level: number };

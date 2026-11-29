@@ -1,8 +1,8 @@
 "use client";
 
-import { useEffect, useState, useSyncExternalStore } from "react";
-import { Download, Share, SquarePlus, X } from "lucide-react";
-import { installMode, promptInstall, subscribeInstall } from "@/lib/install";
+import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
+import { AppWindow, Compass, Download, Ellipsis, EllipsisVertical, ExternalLink, Menu, Share, SquarePlus, X, type LucideIcon } from "lucide-react";
+import { installBrowser, installMode, promptInstall, subscribeInstall, type InstallBrowser } from "@/lib/install";
 import { trackEvent } from "@/lib/analytics";
 import { readName } from "@/hooks/useClientIdentity";
 import { useAccount } from "./AccountProvider";
@@ -26,8 +26,10 @@ function rowWanted(): boolean {
 }
 
 /**
- * «Instalar Talo» (lib/install.ts): opens the browser's install prompt, or on
- * iPhone/iPad shows the two steps (Compartir → Agregar a inicio). Renders
+ * «Instalar Talo» (lib/install.ts): opens the browser's install prompt, or
+ * shows this browser's steps by hand (`GUIDES`: Safari, Chrome, Edge or
+ * Firefox on iPhone, an app's own browser, Firefox on Android, Safari on a
+ * Mac). Renders
  * nothing where it can't help (already installed, or a browser without
  * install). `card` is the home's slim, dismissible row (between the room
  * code and the catalog); otherwise a plain button.
@@ -54,8 +56,11 @@ export default function InstallButton({ card = false, className = "" }: { card?:
   };
 
   const go = async () => {
-    trackEvent("install_app", { step: mode === "prompt" ? "prompt" : "ios" });
-    if (mode === "ios") return setSteps(true);
+    if (mode === "steps") {
+      trackEvent("install_app", { step: "steps", browser: installBrowser() ?? "" });
+      return setSteps(true);
+    }
+    trackEvent("install_app", { step: "prompt" });
     const ok = await promptInstall();
     if (ok) trackEvent("install_app", { step: "accepted" });
   };
@@ -88,40 +93,171 @@ export default function InstallButton({ card = false, className = "" }: { card?:
           <Download className="h-5 w-5" /> Instalar Talo
         </button>
       )}
-      {steps && <IosSteps onClose={() => setSteps(false)} />}
+      {steps && <Steps browser={installBrowser() ?? "ios-safari"} onClose={() => setSteps(false)} />}
     </>
   );
 }
 
-function IosSteps({ onClose }: { onClose: () => void }) {
+type Step = [LucideIcon, ReactNode];
+
+const ADD_IOS: Step = [
+  SquarePlus,
+  <>
+    Elige <b>Agregar a inicio</b> y después <b>Agregar</b>.
+  </>,
+];
+const IOS_NOTE = "Talo queda en tu pantalla de inicio como una app. Las notificaciones en iPhone solo funcionan desde ahí.";
+
+/** Each browser's way by hand (lib/install.ts `installBrowser`). */
+const GUIDES: Record<InstallBrowser, { title: string; steps: Step[]; note: string }> = {
+  "ios-safari": {
+    title: "Instalar Talo",
+    steps: [
+      [
+        Share,
+        <>
+          Toca <b>Compartir</b> (el cuadrado con la flecha). Si no lo ves, está dentro del botón <b>⋯</b>.
+        </>,
+      ],
+      ADD_IOS,
+    ],
+    note: IOS_NOTE,
+  },
+  "ios-chrome": {
+    title: "Instalar Talo",
+    steps: [
+      [
+        Share,
+        <>
+          Toca <b>Compartir</b>, arriba a la derecha de la barra de direcciones.
+        </>,
+      ],
+      ADD_IOS,
+    ],
+    note: IOS_NOTE,
+  },
+  "ios-edge": {
+    title: "Instalar Talo",
+    steps: [
+      [
+        Menu,
+        <>
+          Toca el menú <b>≡</b> de abajo y luego <b>Compartir</b>.
+        </>,
+      ],
+      ADD_IOS,
+    ],
+    note: IOS_NOTE,
+  },
+  "ios-firefox": {
+    title: "Instalar Talo",
+    steps: [
+      [
+        Menu,
+        <>
+          Toca el menú <b>≡</b> abajo a la derecha y luego <b>Compartir</b>.
+        </>,
+      ],
+      ADD_IOS,
+    ],
+    note: IOS_NOTE,
+  },
+  "ios-otro": {
+    title: "Instalar Talo",
+    steps: [
+      [
+        Compass,
+        <>
+          Abre esta página en <b>Safari</b>: copia el enlace y pégalo ahí.
+        </>,
+      ],
+      [
+        Share,
+        <>
+          En Safari toca <b>Compartir</b> y luego <b>Agregar a inicio</b>.
+        </>,
+      ],
+    ],
+    note: "Este navegador no deja instalar páginas; Safari sí. " + IOS_NOTE,
+  },
+  app: {
+    title: "Abre Talo en tu navegador",
+    steps: [
+      [
+        Ellipsis,
+        <>
+          Toca el menú de la app (<b>⋯</b> o <b>⋮</b>, arriba o abajo) y elige <b>Abrir en el navegador</b>.
+        </>,
+      ],
+      [
+        ExternalLink,
+        <>
+          Ya en el navegador, vuelve a tocar <b>Instalar</b>.
+        </>,
+      ],
+    ],
+    note: "Dentro de TikTok, Instagram o Facebook no se puede instalar Talo; desde tu navegador sí.",
+  },
+  "android-firefox": {
+    title: "Instalar Talo",
+    steps: [
+      [
+        EllipsisVertical,
+        <>
+          Toca el menú <b>⋮</b> de Firefox.
+        </>,
+      ],
+      [
+        SquarePlus,
+        <>
+          Elige <b>Instalar</b> (o <b>Agregar a la pantalla de inicio</b>) y confirma.
+        </>,
+      ],
+    ],
+    note: "Talo queda en tu pantalla de inicio como una app.",
+  },
+  "mac-safari": {
+    title: "Instalar Talo",
+    steps: [
+      [
+        AppWindow,
+        <>
+          En la barra de menús de arriba, abre <b>Archivo</b>.
+        </>,
+      ],
+      [
+        SquarePlus,
+        <>
+          Elige <b>Agregar al Dock</b> y después <b>Agregar</b>.
+        </>,
+      ],
+    ],
+    note: "Talo queda en tu Dock y se abre en su propia ventana, como una app.",
+  },
+};
+
+function Steps({ browser, onClose }: { browser: InstallBrowser; onClose: () => void }) {
+  const guide = GUIDES[browser];
   return (
-    <div className="fixed inset-0 z-[100] flex items-end justify-center bg-black/60 sm:items-center sm:p-4" onClick={onClose} role="dialog" aria-modal="true" aria-label="Instalar Talo">
+    <div className="fixed inset-0 z-[100] flex items-end justify-center bg-black/60 sm:items-center sm:p-4" onClick={onClose} role="dialog" aria-modal="true" aria-label={guide.title}>
       <div className="talo-light w-full max-w-sm rounded-t-[28px] bg-white p-6 sm:rounded-[28px]" onClick={(e) => e.stopPropagation()}>
         <div className="flex items-start justify-between gap-3">
-          <p className="font-display text-[26px] leading-tight">Instalar Talo</p>
-          <button onClick={onClose} aria-label="Cerrar" className="grid h-11 w-11 place-items-center rounded-[14px] hover:bg-talo-surface">
+          <p className="font-display text-[26px] leading-tight">{guide.title}</p>
+          <button onClick={onClose} aria-label="Cerrar" className="grid h-11 w-11 shrink-0 place-items-center rounded-[14px] hover:bg-talo-surface">
             <X className="h-5 w-5" />
           </button>
         </div>
         <ol className="mt-4 flex flex-col gap-4 text-[17px]">
-          <li className="flex items-center gap-3">
-            <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-talo-surface">
-              <Share className="h-5 w-5" />
-            </span>
-            <span>
-              Toca <b>Compartir</b> en la barra de Safari.
-            </span>
-          </li>
-          <li className="flex items-center gap-3">
-            <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-talo-surface">
-              <SquarePlus className="h-5 w-5" />
-            </span>
-            <span>
-              Elige <b>Agregar a inicio</b> y después <b>Agregar</b>.
-            </span>
-          </li>
+          {guide.steps.map(([Icon, text], i) => (
+            <li key={i} className="flex items-center gap-3">
+              <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-talo-surface">
+                <Icon className="h-5 w-5" />
+              </span>
+              <span>{text}</span>
+            </li>
+          ))}
         </ol>
-        <p className="mt-4 text-[14px] text-talo-text-3">Talo queda en tu pantalla de inicio como una app. Las notificaciones en iPhone solo funcionan desde ahí.</p>
+        <p className="mt-4 text-[14px] text-talo-text-3">{guide.note}</p>
       </div>
     </div>
   );
