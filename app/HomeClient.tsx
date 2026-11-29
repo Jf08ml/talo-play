@@ -85,6 +85,11 @@ export default function HomeClient() {
         <JoinRoomForm id="code-mob" />
       </div>
 
+      {/* Talo como app: between the code and the catalog, slim and closable (hidden for first visits). */}
+      <div className="mx-auto max-w-[1360px] px-5 pt-4 empty:hidden sm:px-10 sm:pt-10">
+        <InstallButton card />
+      </div>
+
       <GameCatalog />
 
       {/* JUEGOS NUEVOS: only while something came out in the last weeks (lib/newGames.ts). */}
@@ -122,7 +127,6 @@ export default function HomeClient() {
         <PlazaBanner />
         <OpenRoomsList where="inicio" limit={6} title="Salas abiertas ahora" className="mt-6" />
         <RankingTeaser className="mt-6" />
-        <InstallButton card className="mt-6" />
       </div>
 
     </div>

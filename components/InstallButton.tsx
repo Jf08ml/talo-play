@@ -31,8 +31,8 @@ function rowWanted(): boolean {
  * «Instalar Talo» (lib/install.ts): opens the browser's install prompt, or on
  * iPhone/iPad shows the two steps (Compartir → Agregar a inicio). Renders
  * nothing where it can't help (already installed, or a browser without
- * install). `card` is the home's slim, dismissible row (last on the page, so
- * it never competes with playing); otherwise a plain button.
+ * install). `card` is the home's slim, dismissible row (between the room
+ * code and the catalog); otherwise a plain button.
  */
 export default function InstallButton({ card = false, className = "" }: { card?: boolean; className?: string }) {
   const [mounted, setMounted] = useState(false);
