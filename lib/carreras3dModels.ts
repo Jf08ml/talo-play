@@ -108,6 +108,12 @@ export function loadCarModels(): Promise<boolean> {
 
 export const carModelsReady = () => bodies !== null;
 
+/** Whether `carBody(id)` can build that body now (loaded, with its wheel). */
+export function hasCarBody(id: string): boolean {
+  const spec = CAR_BODIES[id as CarBodyId];
+  return !!(bodies?.[id as CarBodyId] && spec && (wheels[spec.wheel] ?? wheels.rueda));
+}
+
 /** A body's copy (its own nodes; geometry shared) and where its number goes, or null if not loaded. */
 export function carBody(id: string): { scene: THREE.Object3D; number: THREE.Vector3; spec: (typeof CAR_BODIES)[CarBodyId] } | null {
   const t = bodies?.[id as CarBodyId];

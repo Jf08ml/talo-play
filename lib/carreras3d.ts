@@ -1,6 +1,6 @@
 import { tvDpr, tvMinScale } from "@/lib/tvMode";
 import * as THREE from "three";
-import { MODEL_SCALE, carBody, carModelsReady, carWheel, decoInstances, loadCarModels, loadDecoModels, type DecoId } from "./carreras3dModels";
+import { MODEL_SCALE, carBody, carWheel, hasCarBody, decoInstances, loadCarModels, loadDecoModels, type DecoId } from "./carreras3dModels";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { mulberry32 } from "./random";
 import { Bloom, aimShadow, glowColor, type Quality } from "./postfx";
@@ -2597,7 +2597,9 @@ export class RaceScene {
   setCars(cars: Record<string, CarLook>) {
     for (const [key, obj] of this.cars) {
       // Gone, or dressed differently now (a driver changed the look while waiting): rebuilt below.
-      if (!(key in cars) || JSON.stringify(cars[key]) !== obj.lookKey || (!obj.modeled && !!cars[key].body && carModelsReady())) {
+      // Swapped for the model only when that body really loaded: a body whose file failed (a TV
+      // short of memory, a dropped download) would otherwise be torn down and rebuilt every frame.
+      if (!(key in cars) || JSON.stringify(cars[key]) !== obj.lookKey || (!obj.modeled && !!cars[key].body && hasCarBody(cars[key].body!))) {
         this.scene.remove(obj.group);
         disposeTree(obj.group);
         this.cars.delete(key);

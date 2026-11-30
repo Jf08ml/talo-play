@@ -157,12 +157,19 @@ export default function TroncoScreen({ roomId }: { roomId: string }) {
     let drawn = new DrawnLog();
     let drawnFor = -1;
     let raf = 0;
+    let failed = 0;
     const loop = () => {
-      const s = stateRef.current;
-      if (!s) {
-        raf = requestAnimationFrame(loop);
-        return;
+      // Scheduled first: a frame that throws must not stop the TV for good.
+      raf = requestAnimationFrame(loop);
+      try {
+        draw();
+      } catch (err) {
+        if (failed++ < 3) console.error(err);
       }
+    };
+    const draw = () => {
+      const s = stateRef.current;
+      if (!s) return;
       if (drawnFor !== s.gameNo) {
         drawn = new DrawnLog();
         drawnFor = s.gameNo;
@@ -221,7 +228,6 @@ export default function TroncoScreen({ roomId }: { roomId: string }) {
         });
       }
       scene.frame({ logAngle, logDir, speed, shake, rolling, players, myAngle: null, time });
-      raf = requestAnimationFrame(loop);
     };
     raf = requestAnimationFrame(loop);
     return () => {

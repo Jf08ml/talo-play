@@ -2,6 +2,8 @@
 
 import { useEffect } from "react";
 import { listenInstall } from "@/lib/install";
+// Every page: canvas features old TV browsers lack (see the file).
+import "@/lib/canvasCompat";
 
 /**
  * Root layout: registers the service worker (`public/sw.js`: push

@@ -187,6 +187,10 @@ export default function TeviGame({
   const onSlowRef = useRef(onSlow);
   const kindsRef = useRef(hidKinds);
   const emoteRef = useRef<(i: number) => void>(() => {});
+  // The bodies this phone runs, kept across a renderer change (2D ↔ 3D, shadows): the loop
+  // restarts then, and respawning from poses would find none yet (the subscription is new and
+  // the old loop removed my pose), sending a hidden player back to the start.
+  const keepRef = useRef<{ key: string; actors: Map<string, Actor> } | null>(null);
   const [hud, setHud] = useState<HudData | null>(null);
   const [feed, setFeed] = useState<FeedItem[]>([]);
   const [floaters, setFloaters] = useState<Floater[]>([]);
@@ -374,7 +378,9 @@ export default function TeviGame({
     });
 
     // ---- The bodies this phone runs: mine, and (bot host) the bots and the away ones ----
-    const actors = new Map<string, Actor>();
+    const keepKey = `${roomId}|${gameNo}|${myId}`;
+    const actors = keepRef.current?.key === keepKey ? keepRef.current.actors : new Map<string, Actor>();
+    keepRef.current = { key: keepKey, actors };
     const drawn = new Map<string, { x: number; y: number; a: number }>();
     const absentSince = new Map<string, number>();
     const autoAsked = new Set<string>();
