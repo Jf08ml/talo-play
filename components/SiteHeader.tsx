@@ -2,8 +2,10 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import TaloLogo from "./TaloLogo";
 import FriendsLink from "./FriendsLink";
+import DiscordBubble from "./DiscordBubble";
 import IdeasButton from "./IdeasButton";
 import NewGameBubble from "./NewGameBubble";
+import { DISCORD_URL } from "@/lib/discord";
 import PlazaButton from "./PlazaButton";
 import { CATEGORIES, CONTEXTS, GAMES } from "@/lib/games";
 import { contextLanding, shelfLanding } from "@/lib/landings";
@@ -90,6 +92,14 @@ export function SiteFooter() {
         <Link href="/ideas" className="w-fit text-[17px] font-semibold text-talo-hero underline-offset-4 hover:underline">
           ¿Qué juego sumamos? Déjanos tu idea
         </Link>
+        <a
+          href={DISCORD_URL}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="-mt-2 w-fit text-[17px] font-semibold text-talo-hero underline-offset-4 hover:underline"
+        >
+          Únete a la comunidad de Talo en Discord
+        </a>
         <p
           aria-hidden="true"
           className="-mb-[0.16em] font-display text-[clamp(150px,27vw,400px)] leading-none tracking-[-0.03em] text-talo-hero"
@@ -98,6 +108,7 @@ export function SiteFooter() {
         </p>
       </div>
       <NewGameBubble />
+      <DiscordBubble />
       <IdeasButton />
       <PlazaButton />
     </footer>

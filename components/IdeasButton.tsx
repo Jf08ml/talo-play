@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Lightbulb, X } from "lucide-react";
 import { gameToAnnounce } from "@/lib/newGames";
+import { discordPending } from "@/lib/discord";
 
 /** Set once the bubble was shown and closed (or the button used), so it never nags again. */
 const SEEN_KEY = "talo.ideas.visto";
@@ -37,8 +38,8 @@ export default function IdeasButton() {
   const [bubble, setBubble] = useState(false);
 
   useEffect(() => {
-    // A new game is being announced this visit: one bubble at a time.
-    if (readSeen() || gameToAnnounce()) return;
+    // A new game or the Discord is being announced this visit: one bubble at a time.
+    if (readSeen() || gameToAnnounce() || discordPending()) return;
     const t = setTimeout(() => setBubble(true), BUBBLE_DELAY_MS);
     return () => clearTimeout(t);
   }, []);

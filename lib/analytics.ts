@@ -50,6 +50,7 @@ type Events = {
   quick_play: { game: GameId; random: boolean };
   install_app: { step: "prompt" | "steps" | "accepted" | "closed"; browser?: string };
   push_toggle: { on: boolean };
+  discord: { where: "burbuja"; step: "abrir" | "cerrar" };
   arena_match_end: { game: "arena"; mode: string; map: string; won: boolean; duration_s: number; level: number; days_since_first: number; online: boolean };
   arena_challenge_done: { game: "arena"; challenge: string; level: number };
   tevi_round_end: { game: "tevi"; role: "buscador" | "escondido"; won: boolean; survived: boolean; captures: number; hiders: number; dead_pct: number; opens: number; hinted_pct: number; online: boolean; bots: number };
